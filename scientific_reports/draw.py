@@ -1,0 +1,206 @@
+"""Render figures from archived BSPC tables and the paired contrast output."""
+import argparse
+from pathlib import Path
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("data", type=Path)
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args()
+    read = lambda name: pd.read_csv(args.data / (name + ".csv"))
+    plt.rcParams.update({"font.family": "serif", "font.size": 8,
+                         "axes.spines.top": False, "axes.spines.right": False,
+                         "pdf.fonttype": 42})
+    colors = ["#253c59", "#873b36", "#47634a"]
+    reps = ["fixed_log_expression", "target_cohort_adaptive_zscore", "single_sample_rank"]
+    names = ["Unadjusted", "Target Z", "Rank"]
+    models = ["elastic_net", "svm_rbf", "xgboost"]
+    learners = ["Elastic Net", "RBF-SVM", "XGBoost"]
+    metrics = read("metrics")
+    primary = metrics[(metrics.design == "TCGA_to_GEO") & metrics.model.isin(models)]
+    macro = primary.groupby(["representation", "model"]).mean(numeric_only=True)
+    tuning = read("tuning_results")
+    tuning = tuning[tuning.design == "TCGA_to_GEO"].groupby(["representation", "model"]).cv_auroc.max()
+    args.output.mkdir(parents=True, exist_ok=True)
+
+    def panels(n, cols=2, height=3):
+        return plt.subplots((n + cols - 1)//cols, cols, figsize=(7.3, height),
+                            layout="constrained", squeeze=False)
+
+    def save(fig, axes, name):
+        for i, ax in enumerate(axes.flat):
+            title = ax.get_title()
+            ax.set_title("", loc="center")
+            ax.set_title(chr(97+i) + "   " + title, loc="left")
+        for ext in ["pdf", "png"]:
+            fig.savefig(args.output / f"{name}.{ext}", dpi=400)
+        plt.close(fig)
+
+    fig, axes = panels(4, height=5.4)
+    a,b,c,d = axes.flat
+    manifest = read("cohort_manifest")
+    a.barh(manifest.cohort, manifest.mss, color=".77", label="MSS")
+    a.barh(manifest.cohort, manifest.msi, left=manifest.mss, color=colors[1], label="MSI")
+    a.set_xlabel("Tumours")
+    a.legend(frameon=False)
+    b.set_axis_off()
+    b.text(.02,.72,"Expression profile → Representation\n\n→ Gene screen → Classifier → Locked threshold",
+           transform=b.transAxes, fontsize=10)
+    b.text(.02,.24,"Development: TCGA-COAD\nExternal assessment: five GEO studies", transform=b.transAxes)
+    for i, m in enumerate(models):
+        for j, r in enumerate(reps):
+            c.plot([0,1],[tuning[r,m], macro.loc[(r,m),"auroc"]], color=colors[i],
+                   marker=["o","s","^"][j], ls=["-","--",":"][j],
+                   label=learners[i] if j == 0 else None)
+            rows = primary[(primary.model == m) & (primary.representation == r)]
+            d.scatter(rows.cohort, rows.auroc-tuning[r,m], c=colors[i], s=15,
+                      marker=["o","s","^"][j])
+    c.set(xticks=[0,1], xticklabels=["Selected CV","External macro"], ylabel="AUROC")
+    c.legend(frameon=False)
+    d.axhline(0,color=".5",lw=.7)
+    d.set_ylabel("External minus selected CV AUROC")
+    d.tick_params(axis="x",rotation=35)
+    save(fig,axes,"Figure_1")
+
+    fig,axes=panels(4,height=5.4)
+    a,b,c,d=axes.flat
+    matrix=np.array([[macro.loc[(r,m),"auroc"] for m in models] for r in reps])
+    a.imshow(matrix,vmin=.5,vmax=1,cmap="Greys",aspect="auto")
+    for i,j in np.ndindex(matrix.shape):
+        a.text(j,i,f"{matrix[i,j]:.3f}",ha="center",va="center",
+               color="white" if matrix[i,j]>.83 else "black")
+    a.set(xticks=range(3),xticklabels=learners,yticks=range(3),yticklabels=names)
+    for j,m in enumerate(models):
+        b.plot(names,matrix[:,j],marker="o",color=colors[j],label=learners[j])
+    b.set_ylabel("Macro AUROC")
+    b.legend(frameon=False)
+    effects=read("paired_effects")
+    for i,m in enumerate(models):
+        row=effects[(effects.cohort=="macro") & (effects.metric=="auroc") &
+                    (effects.contrast==f"single_sample_rank - fixed_log_expression | {m}")].iloc[0]
+        c.hlines(i,row.lower,row.upper,color=colors[i])
+        c.scatter(row.estimate,i,color=colors[i])
+    c.axvline(0,color=".5",lw=.7)
+    c.set(yticks=range(3),yticklabels=learners,xlabel="Rank minus unadjusted AUROC")
+    control=read("fixed_feature_control_metrics")
+    control=control[(control.model=="svm_rbf") & (control.representation==reps[2])]
+    baseline=primary[(primary.model=="svm_rbf") & (primary.representation==reps[2])]
+    for cohort, group in control.groupby("cohort"):
+        orig=baseline[baseline.cohort==cohort]
+        if len(orig):
+            d.plot([0,1],[orig.auroc.iloc[0],group.auroc.iloc[0]],"o-",ms=3,label=cohort)
+    d.set(xticks=[0,1],xticklabels=["Specific panel","Shared panel"],ylabel="Rank-SVM AUROC")
+    d.legend(frameon=False,fontsize=6)
+    save(fig,axes,"Figure_2")
+
+    fig,axes=panels(4,height=5.7)
+    a,b,c,d=axes.flat
+    pca=read("source_pca_coordinates")
+    for ax,rep,name in zip([a,b],[reps[0],reps[2]],[names[0],names[2]]):
+        for i,(co,g) in enumerate(pca[pca.representation==rep].groupby("cohort")):
+            ax.scatter(g.pc1,g.pc2,s=6,alpha=.65,marker=["o","s","^","v","D","x"][i],label=co)
+        ax.set(title=name,xlabel="PC1",ylabel="PC2")
+    b.legend(frameon=False,ncol=2,fontsize=6)
+    source=read("source_classifier_stratified")
+    for i,(rep,g) in enumerate(source.groupby("representation")):
+        if rep not in [reps[0],reps[2]]:
+            continue
+        c.plot(g.label_stratum.astype(str),g.source_balanced_accuracy,"o-",label=names[reps.index(rep)])
+    c.axhline(source.chance_balanced_accuracy.iloc[0],color=".5",ls=":")
+    c.set(ylim=(0,1.05),ylabel="Source balanced accuracy")
+    c.legend(frameon=False)
+    dirs=read("stable_gene_cohort_directions")
+    for feature,label in [("median_msi_minus_mss","Unadjusted"),("median_rank_msi_minus_mss","Rank")]:
+        v=dirs.pivot(index="gene",columns="cohort",values=feature)
+        ref=next(col for col in v if "TCGA" in col)
+        agree=np.sign(v.drop(columns=ref)).eq(np.sign(v[ref]),axis=0).sum()
+        d.plot(agree.index,agree.values,"o-",label=label)
+    d.set(ylim=(0,21),ylabel="Selected genes agreeing with TCGA")
+    d.tick_params(axis="x",rotation=35)
+    d.legend(frameon=False)
+    save(fig,axes,"Figure_3")
+
+    fig,axes=panels(4,height=5.4)
+    a,b,c,d=axes.flat
+    for ax,file,title in [(a,"rank_svm_kernel_distribution","TCGA development"),
+                          (b,"rank_svm_loco_kernel_distribution","GEO development")]:
+        for key,g in read(file).groupby("kernel_type"):
+            z=np.sort(g.log_kernel_similarity.dropna())
+            within = "within" in key
+            ax.step(z,np.arange(1,len(z)+1)/len(z),lw=1,
+                    color=colors[0 if within else 1], ls="-" if within else "--",
+                    label="Within development set" if within else "Development to external")
+        ax.set(title=title,xlabel="Log kernel similarity",ylabel="Empirical CDF")
+        ax.legend(frameon=False,fontsize=6)
+    pred=read("predictions")
+    r=pred[(pred.design=="TCGA_to_GEO") & (pred.model=="svm_rbf") & (pred.representation==reps[2])]
+    center=r.probability.median()
+    for i, (co,g) in enumerate(r.groupby("cohort")):
+        c.scatter(np.linspace(i-.25,i+.25,len(g)),1e8*(g.probability-center),s=4,alpha=.65)
+    c.set(xticks=range(r.cohort.nunique()),xticklabels=sorted(r.cohort.unique()),
+          ylabel="Probability deviation (×10⁸)",
+          title=f"Median {center:.6f}; threshold {r.threshold.iloc[0]:.3f}")
+    c.tick_params(axis="x",rotation=35)
+    g=metrics[(metrics.model=="svm_rbf") & (metrics.representation==reps[2]) &
+              metrics.design.isin(["TCGA_to_GEO", "GEO_LOCO"])]
+    for co,z in g.groupby("cohort"):
+        z=z.set_index("design").reindex(["TCGA_to_GEO","GEO_LOCO"])
+        d.plot([0,1],z.auroc,"o-",ms=3,label=co)
+    d.set(xticks=[0,1],xticklabels=["TCGA → GEO","GEO LOCO"],ylabel="External AUROC")
+    d.legend(frameon=False,fontsize=6)
+    save(fig,axes,"Figure_4")
+
+    article_curves = Path(__file__).with_name("calibration_curves.csv")
+    curves = pd.read_csv(article_curves) if article_curves.exists() else read("calibration_curves")
+    ycol="smoothed_observed_probability"
+    curves=curves[(curves.design=="TCGA_to_GEO") & (curves.model=="elastic_net") &
+                  curves.representation.isin([reps[0],reps[2]])]
+    def calibration(ax, cohort):
+        ax.plot([0,1],[0,1],":",color=".5")
+        for rep,g in curves[curves.cohort==cohort].groupby("representation"):
+            ax.plot(g.predicted_probability,g[ycol],label=names[reps.index(rep)])
+        ax.set(title=cohort,xlabel="Predicted probability",ylabel="Smoothed observed fraction",
+               xlim=(0,1),ylim=(0,1))
+
+    fig,axes=panels(4,height=5.4)
+    a,b,c,d=axes.flat
+    for j,m in enumerate(models):
+        z=macro.xs(m,level="model").loc[reps]
+        a.scatter(z.auroc,z.balanced_accuracy,c=colors[j],label=learners[j])
+    a.set(xlabel="Macro AUROC",ylabel="Macro locked balanced accuracy")
+    a.legend(frameon=False)
+    calibration(b,"GSE13294")
+    b.legend(frameon=False)
+    for rep,g in primary[primary.model=="elastic_net"].groupby("representation"):
+        c.plot(g.cohort,g.brier,"o-",label=names[reps.index(rep)])
+    c.set_ylabel("Elastic Net Brier score")
+    c.tick_params(axis="x",rotation=35)
+    c.legend(frameon=False)
+    d.set_axis_off()
+    d.text(.02,.72,"Target Z: unlabelled target-batch moments\n\nRank: one processed expression profile\n\nUnadjusted: supplied log-scale values",
+           transform=d.transAxes,fontsize=9)
+    save(fig,axes,"Figure_5")
+
+    fig,axes=panels(5,cols=5,height=2)
+    for ax,co in zip(axes.flat,sorted(curves.cohort.unique())):
+        calibration(ax,co)
+    axes.flat[0].legend(frameon=False,fontsize=6)
+    save(fig,axes,"Figure_S1")
+    fig,axes=panels(3,cols=3,height=2.7)
+    for ax,metric in zip(axes.flat,["auroc","balanced_accuracy","brier_skill"]):
+        for co,g in control.groupby("cohort"):
+            orig=baseline[baseline.cohort==co]
+            if len(orig):
+                ax.plot([0,1],[orig[metric].iloc[0],g[metric].iloc[0]],"o-",ms=3,label=co)
+        ax.set(xticks=[0,1],xticklabels=["Specific","Shared"],ylabel=metric.replace("_"," "))
+    axes.flat[0].legend(frameon=False,fontsize=6)
+    save(fig,axes,"Figure_S2")
+
+
+if __name__ == "__main__":
+    main()
