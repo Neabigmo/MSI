@@ -25,6 +25,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("results", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--replicates", type=int, default=5000)
     args = parser.parse_args()
     rng = np.random.default_rng(20261008)
     predictions = pd.read_csv(args.results / "predictions.csv")
@@ -43,7 +44,9 @@ def main():
         weights = []
         for size in [int(label.sum()), int((1-label).sum())]:
             uniform = np.full(size, 1 / size)
-            weights.append(np.vstack([uniform, rng.multinomial(size, uniform, 500) / size]))
+            weights.append(np.vstack([
+                uniform, rng.multinomial(size, uniform, args.replicates) / size
+            ]))
         estimates = {}
         for key in probabilities:
             values = evaluate(label, probabilities[key].to_numpy(), decisions[key].to_numpy(), *weights)

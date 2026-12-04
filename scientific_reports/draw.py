@@ -125,8 +125,8 @@ def main():
     d.legend(frameon=False)
     save(fig,axes,"Figure_3")
 
-    fig,axes=panels(4,height=5.4)
-    a,b,c,d=axes.flat
+    fig,axes=panels(6,cols=3,height=5.1)
+    a,b,c,d,e,f=axes.flat
     for ax,file,title in [(a,"rank_svm_kernel_distribution","TCGA development"),
                           (b,"rank_svm_loco_kernel_distribution","GEO development")]:
         for key,g in read(file).groupby("kernel_type"):
@@ -141,18 +141,31 @@ def main():
     r=pred[(pred.design=="TCGA_to_GEO") & (pred.model=="svm_rbf") & (pred.representation==reps[2])]
     center=r.probability.median()
     for i, (co,g) in enumerate(r.groupby("cohort")):
-        c.scatter(np.linspace(i-.25,i+.25,len(g)),1e8*(g.probability-center),s=4,alpha=.65)
-    c.set(xticks=range(r.cohort.nunique()),xticklabels=sorted(r.cohort.unique()),
+        e.scatter(np.linspace(i-.25,i+.25,len(g)),1e8*(g.probability-center),s=4,alpha=.65)
+        d.scatter(np.linspace(i-.25,i+.25,len(g)),g.probability,s=4,alpha=.65)
+    d.axhline(r.threshold.iloc[0],ls="--",color=".25",label="Locked threshold")
+    d.set(ylim=(0,1),ylabel="MSI probability",title="External predictions",
+          xticks=range(r.cohort.nunique()),xticklabels=sorted(r.cohort.unique()))
+    d.tick_params(axis="x",rotation=45,labelsize=6)
+    d.legend(frameon=False,fontsize=6)
+    e.set(xticks=range(r.cohort.nunique()),xticklabels=sorted(r.cohort.unique()),
           ylabel="Probability deviation (×10⁸)",
-          title=f"Median {center:.6f}; threshold {r.threshold.iloc[0]:.3f}")
-    c.tick_params(axis="x",rotation=35)
+          title=f"Centred at {center:.6f}")
+    e.tick_params(axis="x",rotation=45,labelsize=6)
+    for key, group in read("rank_svm_kernel_distribution").groupby("kernel_type"):
+        distance = np.sort(np.sqrt(-group.log_kernel_similarity / group.gamma))
+        within = "within" in key
+        c.step(distance,np.arange(1,len(distance)+1)/len(distance),
+               color=colors[0 if within else 1],ls="-" if within else "--")
+    c.set(xlabel="Standardized Euclidean distance",ylabel="Empirical CDF",
+          title="TCGA-trained input space")
     g=metrics[(metrics.model=="svm_rbf") & (metrics.representation==reps[2]) &
               metrics.design.isin(["TCGA_to_GEO", "GEO_LOCO"])]
     for co,z in g.groupby("cohort"):
         z=z.set_index("design").reindex(["TCGA_to_GEO","GEO_LOCO"])
-        d.plot([0,1],z.auroc,"o-",ms=3,label=co)
-    d.set(xticks=[0,1],xticklabels=["TCGA → GEO","GEO LOCO"],ylabel="External AUROC")
-    d.legend(frameon=False,fontsize=6)
+        f.plot([0,1],z.auroc,"o-",ms=3,label=co)
+    f.set(xticks=[0,1],xticklabels=["TCGA → GEO","GEO LOCO"],ylabel="External AUROC")
+    f.legend(frameon=False,fontsize=6)
     save(fig,axes,"Figure_4")
 
     article_curves = Path(__file__).with_name("calibration_curves.csv")
@@ -172,6 +185,13 @@ def main():
     for j,m in enumerate(models):
         z=macro.xs(m,level="model").loc[reps]
         a.scatter(z.auroc,z.balanced_accuracy,c=colors[j],label=learners[j])
+    original = baseline[["auroc", "balanced_accuracy"]].mean()
+    shared = control.loc[control.design == "TCGA_to_GEO",
+                         ["auroc", "balanced_accuracy"]].mean()
+    a.annotate("", xy=tuple(shared), xytext=tuple(original),
+               arrowprops={"arrowstyle": "->", "color": colors[1]})
+    a.scatter(*shared, marker="D", facecolors="none", edgecolors=colors[1],
+              label="Shared-panel rank-SVM")
     a.set(xlabel="Macro AUROC",ylabel="Macro locked balanced accuracy")
     a.legend(frameon=False)
     calibration(b,"GSE13294")
