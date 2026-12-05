@@ -107,13 +107,19 @@ def main():
         ax.set(title=name,xlabel="PC1",ylabel="PC2")
     b.legend(frameon=False,ncol=2,fontsize=6)
     source=read("source_classifier_stratified")
-    for i,(rep,g) in enumerate(source.groupby("representation")):
-        if rep not in [reps[0],reps[2]]:
-            continue
-        c.plot(g.label_stratum.astype(str),g.source_balanced_accuracy,"o-",label=names[reps.index(rep)])
-    c.axhline(source.chance_balanced_accuracy.iloc[0],color=".5",ls=":")
-    c.set(ylim=(0,1.05),ylabel="Source balanced accuracy")
-    c.legend(frameon=False)
+    source_cells = []
+    for stratum in ["MSS", "MSI"]:
+        rows = source[source.label_stratum == stratum].set_index("representation")
+        source_cells.append([f"{stratum} (n={rows.n.iloc[0]})",
+                             *[f"{rows.loc[rep,'source_balanced_accuracy']:.2%}"
+                               for rep in [reps[0],reps[2]]]])
+    c.set_axis_off()
+    c.set_title("Can the cohort still be identified?")
+    t = c.table(cellText=source_cells, colLabels=["Stratum","Unadjusted","Rank"],
+                cellLoc="center", bbox=[0,.30,1,.55], edges="horizontal")
+    t.auto_set_font_size(False)
+    t.set_fontsize(8)
+    c.text(.02,.15,"Six-cohort balanced accuracy · chance = 16.67%", transform=c.transAxes)
     concordance = read("phenotype_concordance").query("subset == 'all'")
     for rep, label, marker, offset in [("unadjusted","Unadjusted","o",-.08),
                                         ("rank","Rank","s",.08)]:
@@ -139,26 +145,38 @@ def main():
         ax.legend(frameon=False,fontsize=6)
     pred=read("predictions")
     r=pred[(pred.design=="TCGA_to_GEO") & (pred.model=="svm_rbf") & (pred.representation==reps[2])]
-    center=r.probability.median()
-    for i, (co,g) in enumerate(r.groupby("cohort")):
-        e.scatter(np.linspace(i-.25,i+.25,len(g)),1e8*(g.probability-center),s=4,alpha=.65)
-        d.scatter(np.linspace(i-.25,i+.25,len(g)),g.probability,s=4,alpha=.65)
-    d.axhline(r.threshold.iloc[0],ls="--",color=".25",label="Locked threshold")
-    d.set(ylim=(0,1),ylabel="MSI probability",title="External predictions",
-          xticks=range(r.cohort.nunique()),xticklabels=sorted(r.cohort.unique()))
-    d.tick_params(axis="x",rotation=45,labelsize=6)
-    d.legend(frameon=False,fontsize=6)
-    e.set(xticks=range(r.cohort.nunique()),xticklabels=sorted(r.cohort.unique()),
-          ylabel="Probability deviation (×10⁸)",
-          title=f"Centred at {center:.6f}")
-    e.tick_params(axis="x",rotation=45,labelsize=6)
+    scores = r.groupby("cohort").probability.agg(["min","median","max","size"])
+    y = np.arange(len(scores))
+    threshold = r.threshold.iloc[0]
+    d.axvspan(0,threshold,color=".96")
+    d.axvline(threshold,ls="--",color=colors[1],lw=1)
+    d.hlines(y,scores["min"],scores["max"],color=colors[0])
+    d.scatter(scores["median"],y,marker="|",color=colors[0],s=50)
+    d.set(xlim=(0,1),yticks=y,yticklabels=scores.index,
+          xticks=[0,.223,.525,1],xticklabels=["0","0.223","0.525","1"],
+          xlabel="Predicted MSI probability",title="All 486 calls were MSS")
+    d.invert_yaxis()
+    d.text(.56,.96,"Locked\nthreshold",transform=d.transAxes,
+           ha="left",va="top",fontsize=6,color=colors[1])
+    d.tick_params(axis="both",labelsize=7)
+    shares = read("support_vector_distance_contributions")
+    shares = shares[shares.gene=="RPS11"].set_index("cohort").loc[scores.index]
+    pct = shares.fraction_total_squared_distance.to_numpy()*100
+    e.barh(y,pct,height=.50,color=colors[0])
+    e.barh(y,100-pct,left=pct,height=.50,color=".73")
+    for i, value in enumerate(pct):
+        e.text(97,i,f"{value:.2f}%",ha="right",va="center",color="white",fontsize=7)
+    e.set(xlim=(0,100),yticks=y,yticklabels=scores.index,
+          xlabel="Share of squared distance (%)",title="RPS11 dominates distance")
+    e.invert_yaxis()
+    e.tick_params(axis="both",labelsize=7)
     for key, group in read("rank_svm_kernel_distribution").groupby("kernel_type"):
         distance = np.sort(np.sqrt(-group.log_kernel_similarity / group.gamma))
         within = "within" in key
         c.step(distance,np.arange(1,len(distance)+1)/len(distance),
                color=colors[0 if within else 1],ls="-" if within else "--")
     c.set(xlabel="Standardized Euclidean distance",ylabel="Empirical CDF",
-          title="TCGA-trained input space")
+          title="TCGA pairwise distances")
     g=metrics[(metrics.model=="svm_rbf") & (metrics.representation==reps[2]) &
               metrics.design.isin(["TCGA_to_GEO", "GEO_LOCO"])]
     for co,z in g.groupby("cohort"):
