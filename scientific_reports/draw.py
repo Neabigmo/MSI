@@ -114,13 +114,13 @@ def main():
     c.axhline(source.chance_balanced_accuracy.iloc[0],color=".5",ls=":")
     c.set(ylim=(0,1.05),ylabel="Source balanced accuracy")
     c.legend(frameon=False)
-    dirs=read("stable_gene_cohort_directions")
-    for feature,label in [("median_msi_minus_mss","Unadjusted"),("median_rank_msi_minus_mss","Rank")]:
-        v=dirs.pivot(index="gene",columns="cohort",values=feature)
-        ref=next(col for col in v if "TCGA" in col)
-        agree=np.sign(v.drop(columns=ref)).eq(np.sign(v[ref]),axis=0).sum()
-        d.plot(agree.index,agree.values,"o-",label=label)
-    d.set(ylim=(0,21),ylabel="Selected genes agreeing with TCGA")
+    concordance = read("phenotype_concordance").query("subset == 'all'")
+    for rep, label, marker, offset in [("unadjusted","Unadjusted","o",-.08),
+                                        ("rank","Rank","s",.08)]:
+        g = concordance[concordance.representation == rep].sort_values("cohort")
+        d.scatter(np.arange(len(g))+offset,g.spearman,marker=marker,label=label)
+    d.set(ylim=(0,1),ylabel="Spearman correlation of gene effects",
+          xticks=np.arange(len(g)),xticklabels=g.cohort)
     d.tick_params(axis="x",rotation=35)
     d.legend(frameon=False)
     save(fig,axes,"Figure_3")
@@ -220,6 +220,22 @@ def main():
         ax.set(xticks=[0,1],xticklabels=["Specific","Shared"],ylabel=metric.replace("_"," "))
     axes.flat[0].legend(frameon=False,fontsize=6)
     save(fig,axes,"Figure_S2")
+    fig,axes=panels(2,height=2.9)
+    a,b=axes.flat
+    contributions=read("support_vector_distance_contributions")
+    top=contributions[contributions.gene=="RPS11"].sort_values("cohort")
+    a.scatter(top.cohort,100*top.fraction_total_squared_distance,color=colors[0])
+    a.set(ylim=(99,100),ylabel="RPS11 share of squared distance (%)")
+    a.tick_params(axis="x",rotation=40,labelsize=7)
+    avg=contributions.groupby("gene").agg(scale=("discovery_scale","first"),
+         share=("fraction_total_squared_distance","mean"))
+    avg=avg[avg.share>0]
+    b.scatter(avg.scale,avg.share,s=8,color=".4")
+    r=avg.loc["RPS11"]
+    b.annotate("RPS11",(r.scale,r.share),xytext=(8,-8),textcoords="offset points")
+    b.set(xscale="log",yscale="log",xlabel="Discovery rank standard deviation",
+          ylabel="Mean cohort distance share")
+    save(fig,axes,"Figure_S3")
 
 
 if __name__ == "__main__":

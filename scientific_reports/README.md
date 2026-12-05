@@ -10,3 +10,9 @@ python scientific_reports/draw.py results/generated figures/scientific_reports
 ```
 
 The calibration table beside the plotting script is the one used in the article. The paired bootstrap conditions on the stored predictions and observed cohorts. The plotting script produces PDF and PNG files locally.
+
+The gene-level phenotype and geometry panels use the included derived concordance and distance summaries. To regenerate those summaries from the six processed expression matrices described in REPRODUCE.md, run:
+
+`python scientific_reports/expression_geometry.py <processed-input-directory> results/generated results/generated`
+
+The geometry analysis refits the archived discovery setting and checks the reconstructed probabilities against the saved external predictions before writing the support-vector distance results.
