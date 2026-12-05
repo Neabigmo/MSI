@@ -3,6 +3,7 @@ import argparse
 from pathlib import Path
 
 import matplotlib.pyplot as plt
+from matplotlib.patches import Rectangle
 import numpy as np
 import pandas as pd
 
@@ -36,7 +37,7 @@ def main():
         for i, ax in enumerate(axes.flat):
             title = ax.get_title()
             ax.set_title("", loc="center")
-            ax.set_title(chr(97+i) + "   " + title, loc="left")
+            ax.set_title(chr(65+i) + "   " + title, loc="left")
         for ext in ["pdf", "png"]:
             fig.savefig(args.output / f"{name}.{ext}", dpi=400)
         plt.close(fig)
@@ -49,9 +50,29 @@ def main():
     a.set_xlabel("Tumours")
     a.legend(frameon=False)
     b.set_axis_off()
-    b.text(.02,.72,"Expression profile → Representation\n\n→ Gene screen → Classifier → Locked threshold",
-           transform=b.transAxes, fontsize=10)
-    b.text(.02,.24,"Development: TCGA-COAD\nExternal assessment: five GEO studies", transform=b.transAxes)
+    b.set_title("Development and external prediction")
+    xstarts = [.02, .36, .70]
+    width = .28
+    for y, label, color, fill, steps in [
+        (.63, "TCGA-COAD · RNA-seq", colors[0], "#edf2f7",
+         ["Represent\nexpression", "Screen genes\nTune learners", "Refit model\nLock threshold"]),
+        (.18, "Five GEO cohorts · microarray", colors[2], "#edf3ee",
+         ["Map probes\nAlign genes", "Apply same\nrepresentation", "Predict with\nfrozen model"]),
+    ]:
+        b.text(.02,y+.22,label,color=color,transform=b.transAxes,weight="bold",fontsize=8)
+        for j,(x,step) in enumerate(zip(xstarts,steps)):
+            b.add_patch(Rectangle((x,y),width,.18,transform=b.transAxes,
+                                  facecolor=fill,edgecolor=color,lw=.65))
+            b.text(x+width/2,y+.09,step,ha="center",va="center",transform=b.transAxes,fontsize=7)
+            if j<2:
+                b.annotate("",xy=(xstarts[j+1]-.009,y+.09),
+                           xytext=(x+width+.009,y+.09),xycoords="axes fraction",
+                           arrowprops={"arrowstyle":"->","lw":.8,"color":color})
+    b.annotate("",xy=(.84,.37),xytext=(.84,.62),xycoords="axes fraction",
+               arrowprops={"arrowstyle":"->","lw":.9,"color":".3"})
+    b.text(.81,.52,"Model and\nthreshold",ha="right",va="center",
+           transform=b.transAxes,fontsize=7,color=".25")
+    b.text(.02,.06,"GEO labels used for evaluation",transform=b.transAxes,fontsize=7,color=".25")
     for i, m in enumerate(models):
         for j, r in enumerate(reps):
             c.plot([0,1],[tuning[r,m], macro.loc[(r,m),"auroc"]], color=colors[i],
@@ -131,8 +152,8 @@ def main():
     d.legend(frameon=False)
     save(fig,axes,"Figure_3")
 
-    fig,axes=panels(6,cols=3,height=5.1)
-    a,b,c,d,e,f=axes.flat
+    fig,axes=panels(4,height=5.1)
+    a,b,c,f=axes.flat
     for ax,file,title in [(a,"rank_svm_kernel_distribution","TCGA development"),
                           (b,"rank_svm_loco_kernel_distribution","GEO development")]:
         for key,g in read(file).groupby("kernel_type"):
@@ -143,33 +164,6 @@ def main():
                     label="Within development set" if within else "Development to external")
         ax.set(title=title,xlabel="Log kernel similarity",ylabel="Empirical CDF")
         ax.legend(frameon=False,fontsize=6)
-    pred=read("predictions")
-    r=pred[(pred.design=="TCGA_to_GEO") & (pred.model=="svm_rbf") & (pred.representation==reps[2])]
-    scores = r.groupby("cohort").probability.agg(["min","median","max","size"])
-    y = np.arange(len(scores))
-    threshold = r.threshold.iloc[0]
-    d.axvspan(0,threshold,color=".96")
-    d.axvline(threshold,ls="--",color=colors[1],lw=1)
-    d.hlines(y,scores["min"],scores["max"],color=colors[0])
-    d.scatter(scores["median"],y,marker="|",color=colors[0],s=50)
-    d.set(xlim=(0,1),yticks=y,yticklabels=scores.index,
-          xticks=[0,.223,.525,1],xticklabels=["0","0.223","0.525","1"],
-          xlabel="Predicted MSI probability",title="All 486 calls were MSS")
-    d.invert_yaxis()
-    d.text(.56,.96,"Locked\nthreshold",transform=d.transAxes,
-           ha="left",va="top",fontsize=6,color=colors[1])
-    d.tick_params(axis="both",labelsize=7)
-    shares = read("support_vector_distance_contributions")
-    shares = shares[shares.gene=="RPS11"].set_index("cohort").loc[scores.index]
-    pct = shares.fraction_total_squared_distance.to_numpy()*100
-    e.barh(y,pct,height=.50,color=colors[0])
-    e.barh(y,100-pct,left=pct,height=.50,color=".73")
-    for i, value in enumerate(pct):
-        e.text(97,i,f"{value:.2f}%",ha="right",va="center",color="white",fontsize=7)
-    e.set(xlim=(0,100),yticks=y,yticklabels=scores.index,
-          xlabel="Share of squared distance (%)",title="RPS11 dominates distance")
-    e.invert_yaxis()
-    e.tick_params(axis="both",labelsize=7)
     for key, group in read("rank_svm_kernel_distribution").groupby("kernel_type"):
         distance = np.sort(np.sqrt(-group.log_kernel_similarity / group.gamma))
         within = "within" in key
@@ -220,8 +214,28 @@ def main():
     c.tick_params(axis="x",rotation=35)
     c.legend(frameon=False)
     d.set_axis_off()
-    d.text(.02,.72,"Target Z: unlabelled target-batch moments\n\nRank: one processed expression profile\n\nUnadjusted: supplied log-scale values",
-           transform=d.transAxes,fontsize=9)
+    d.set_title("Information used for prediction")
+    d.text(.02,.88,"Elastic Net · equal weight per external cohort",
+           transform=d.transAxes,fontsize=8,color=".25")
+    inputs = ["Log expression", "Target-batch\nmean and SD", "Within-sample\ngene order"]
+    cells = []
+    for rep,name,input_label in zip(reps,names,inputs):
+        row = macro.loc[(rep,"elastic_net")]
+        cells.append([name,input_label,f"{row.brier:.3f}",f"{row.balanced_accuracy:.3f}"])
+    table = d.table(cellText=cells,colLabels=["Representation","Input used","Brier","Locked BA"],
+                    colWidths=[.28,.33,.15,.24],cellLoc="center",bbox=[0,.17,1,.63],
+                    edges="horizontal")
+    table.auto_set_font_size(False)
+    table.set_fontsize(7.1)
+    for (i,j),cell in table.get_celld().items():
+        cell.set_edgecolor(".68")
+        cell.set_linewidth(.55)
+        if i == 0:
+            cell.set_text_props(weight="bold")
+        if i == 2 and j == 1:
+            cell.set_text_props(color=colors[1],weight="bold")
+    d.text(.02,.055,"Target-batch statistics use unlabelled samples.",transform=d.transAxes,
+           fontsize=7,color=".25")
     save(fig,axes,"Figure_5")
 
     fig,axes=panels(5,cols=5,height=2)

@@ -1,6 +1,6 @@
 # Scientific Reports analyses
 
-The existing training entry points in the repository produce the primary TCGA-to-GEO benchmark, multi-cohort GEO analyses and the feature-panel and diagnostic controls. The scripts in this directory reproduce the secondary analysis and figures from archived predictions and result tables.
+The existing training entry points in the repository produce the primary TCGA-to-GEO benchmark, multi-cohort GEO analyses and the feature-panel and diagnostic controls. The scripts in this directory reproduce the secondary analysis and figures from the final predictions, aligned matrices and result tables.
 
 From the repository root, with NumPy, pandas and Matplotlib installed:
 
@@ -15,4 +15,4 @@ The gene-level phenotype and geometry panels use the included derived concordanc
 
 `python scientific_reports/expression_geometry.py <processed-input-directory> results/generated results/generated`
 
-The geometry analysis refits the archived discovery setting and checks the reconstructed probabilities against the saved external predictions before writing the support-vector distance results.
+The geometry analysis refits the locked discovery setting and checks the reconstructed probabilities against the saved external predictions before writing patient-level support-vector distance results, RPS11 counterfactuals and controlled diagnostic refits. `draw_mechanism.py` then rebuilds the data-driven mechanism Figure 4. The author-edited Figure 1 and Figure 5 are preserved as final figure assets and are not overwritten by the generic renderer.
