@@ -1,34 +1,28 @@
-# Cross-cohort transcriptomic prediction of microsatellite instability
+# Data Representation and Feature Selection Alter Cross-Cohort Comparisons of Transcriptomic MSI Classifiers
 
-This repository contains the public code and derived data release for “Representation and Feature Selection Shape Cross-Cohort Transcriptomic Prediction of Microsatellite Instability.” It is the reproducibility companion for the manuscript; the editable manuscript source and submission files are distributed separately. Raw expression matrices, CEL files, and restricted clinical records are deliberately excluded.
+This repository provides the core analysis code, public accession metadata, derived result tables, and current figures for the Scientific Reports manuscript. Raw expression matrices, CEL files, and restricted clinical records are not included.
 
-Repository: https://github.com/Neabigmo/MSI
+## Rebuild the current figures
 
-## Reproduction
+Create the Python environment with `conda env create -f environment.yml`, then run from the repository root:
 
-Create the environment with `conda env create -f environment.yml`. Place the six processed cohort matrices and label files under the layout described in `docs/DATA_INTERFACE.md`, then run `scripts/01_run_analysis.ps1` followed by `scripts/02_postprocess_and_figures.ps1`. The formal entry point uses the nine-candidate grids, `xgboost.XGBClassifier`, 500 compact-model bootstrap fits, nested fold-wise compact threshold selection, and a LOWESS-based Integrated Calibration Index. The second command also runs the nested fixed-200-gene control and the out-of-bag threshold-stability analysis before rebuilding the figures.
+```bash
+python src/draw_figure_1a.py --html figures/generated/current_manuscript/figure_1a.html --output-dir figures/generated/current_manuscript
+python src/draw_main_figures.py --data results/manuscript_current --figure-source-data figures/generated/current_manuscript/figure_1a_source_data --output figures/generated/current_manuscript
+```
 
-The figure-only workflow does not require raw data when the supplied derived tables are present. Run `python src/figures.py`; it reads only the supplied derived tables and recreates the five main figures plus the nested fixed-panel supplementary figure under `figures/generated/`. The fixed-panel and threshold-stability scripts write to `results/generated/` and are already included in the numbered run order.
+The supplied derived tables are sufficient for these figure commands. They produce five main figures and three Supplementary figures (S1–S3). Figure 1A uses the author-edited, self-contained HTML and its included source assets.
 
-The current Scientific Reports manuscript figure set is stored in `figures/generated/current_manuscript/`. The editable Figure 1A source is the self-contained `figure_1a.html`; `src/draw_figure_1a.py` renders its inline SVG to PDF, SVG and PNG without external assets. `src/draw_main_figures.py` draws Figures 2, 3, 5 and Supplementary Figures S1–S4 from the included manuscript-specific result tables. The selected Figure 4 file is preserved by default; `--rebuild-figure-4` is available for users who explicitly need to regenerate it. The optional `--nature-skills` argument runs the panel-alignment audit used during figure review.
+Rebuild manuscript tables from the same derived tables with:
 
-## Contents
+```bash
+python src/generate_manuscript_tables.py --data results/manuscript_current --tables <output-directory>
+```
 
-- `configs/main.json`: locked analysis configuration.
-- `src/`: analysis, calibration, postprocessing, and figure code.
-- `scripts/`: numbered command wrappers and run order.
-- `data/metadata/cohort_manifest.csv`: cohort-level public metadata.
-- `data/metadata/coad_msi_labels/`: sample-level public accession IDs, binary labels, and label-source files for the six included cohorts; these contain no direct personal identifiers or expression matrices.
-- `results/generated/`: the authoritative metrics, prediction-level tables, calibration curves, case-mix summaries, fixed-feature control outputs, threshold-stability outputs, and PCA/source-classifier inputs used by the figures.
-- `results/supplementary/`: calibration, uncertainty, stability, comparator, and sensitivity tables.
-- `figures/`: publication figures in PDF and PNG.
-- `docs/`: data interface, provenance, result dictionary, figure-to-data map, and the BibTeX verification report generated with `bibtex-verifier` 0.2.0.
+The source-publication-weighted interaction estimate can be recalculated from the released patient-level predictions with `src/source_publication_weighted_interaction.py`.
 
-The current manuscript contains five main figures and supplementary calibration, nested fixed-panel, stability, and exploratory-enrichment figures. All are rebuilt from the same formal output tables; no older manuscript or reviewer-version files are part of this release.
+## Full model retraining
 
-No target outcome is used during feature selection, tuning, probability fitting, or threshold selection. Target-cohort adaptive standardization is explicitly transductive and should not be presented as single-sample deployment.
+The complete retraining workflow requires six processed cohort expression matrices and label files prepared according to `docs/DATA_INTERFACE.md`. GEO inputs can be constructed with `src/data_ingest.py`; construction and alignment of the TCGA expression matrix requires a separate source-specific step. See `REPRODUCE.md` and `DATA_SOURCES.md` for the supported input interface and limits. Do not interpret the figure-only workflow as full raw-data reproducibility.
 
-For this retrospective benchmark, the 11,316-gene reference space was defined once from feature availability across the six included studies, without labels or expression-distribution summaries, and then frozen. This availability-based alignment is not equivalent to specifying the feature universe before any target dataset is known.
-
-The rank workflow is sample-wise only from the published series-matrix input onward. Public series matrices may already incorporate cohort-level preprocessing, so this repository does not claim a complete raw-CEL-to-prediction single-sample workflow. The TCGA expression reconstruction and the clinical-label join require source-specific verification against the released manifest; see `DATA_SOURCES.md` and `REPRODUCE.md`.
-
+Target-adaptive z-scoring uses unlabelled target-batch statistics and is transductive. The rank transformation is sample-wise only from the supplied GEO series-matrix input onward; upstream series-matrix processing may have used cohort-level information. The six-study shared gene space was defined from feature availability in these retrospective cohorts and then frozen.

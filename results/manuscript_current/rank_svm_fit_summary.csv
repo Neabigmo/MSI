@@ -1,0 +1,2 @@
+setting,n_selected_features,n_support_vectors,gamma,train_kernel_offdiag_mean,rps11_in_panel
+"C=10,gamma=0.001",200,30,0.001,0.6908679604530334,True

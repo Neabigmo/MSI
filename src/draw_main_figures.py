@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import argparse
-import importlib.util
 from pathlib import Path
 
 import matplotlib
@@ -11,6 +10,7 @@ import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
 from matplotlib.patches import FancyArrowPatch, FancyBboxPatch
 from matplotlib.transforms import ScaledTranslation
+from matplotlib.ticker import FormatStrFormatter
 import numpy as np
 import pandas as pd
 
@@ -50,9 +50,6 @@ FIGURE_CONTRACTS = {
     "Figure_5": {"claim": "Discrimination, probability accuracy and locked decisions are separable properties.",
                  "archetype": "quantitative synthesis", "hero": "three-metric pipeline comparison"},
 }
-
-require_matplotlib_panel_alignment = None
-
 
 # One stable visual language across the entire manuscript.
 INK = "#25313C"
@@ -121,17 +118,6 @@ def clean(ax, grid: bool = False) -> None:
 def save_figure(fig, out_dir: Path, name: str, *, audit_axes=None, panel_ids=None,
                 row_groups=None, column_groups=None, exemptions=()) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
-    qa_dir = out_dir / "qa"
-    qa_dir.mkdir(parents=True, exist_ok=True)
-    if require_matplotlib_panel_alignment is not None:
-        require_matplotlib_panel_alignment(
-            fig, axes=audit_axes, panel_ids=panel_ids, row_groups=row_groups,
-            column_groups=column_groups, exemptions=exemptions,
-            json_out=qa_dir / f"{name}.alignment.json",
-            overlay_svg=qa_dir / f"{name}.alignment.svg",
-            tolerance_pt=1.5, gutter_tolerance_pt=1.5,
-            require_panel_labels=False, strict=True,
-        )
     fig.savefig(out_dir / f"{name}.svg", bbox_inches="tight", pad_inches=0.025, facecolor="white")
     fig.savefig(out_dir / f"{name}.pdf", bbox_inches="tight", pad_inches=0.025, facecolor="white")
     fig.savefig(out_dir / f"{name}.png", dpi=500, bbox_inches="tight", pad_inches=0.025, facecolor="white")
@@ -165,28 +151,41 @@ def arrow(ax, start, end, color=MUTED):
 
 
 def figure_2(data_dir: Path, out_dir: Path) -> None:
-    _, primary, macro, _ = primary_tables(data_dir)
+    _, primary, macro, tuning = primary_tables(data_dir)
     effects = read_csv(data_dir, "paired_effects")
     control = read_csv(data_dir, "fixed_feature_control_metrics")
 
-    fig = plt.figure(figsize=(7.18, 2.65))
-    gs = fig.add_gridspec(1, 3, wspace=.62)
+    fig = plt.figure(figsize=(7.18, 4.85))
+    gs = fig.add_gridspec(2, 2, height_ratios=[1.25, 1], hspace=.38, wspace=.62)
 
-    ax_a = fig.add_subplot(gs[0, 0]); ax = ax_a; panel(ax, "A"); clean(ax)
-    x = np.arange(len(REPS))
+    ax_a = fig.add_subplot(gs[0, :]); ax = ax_a; panel(ax, "A"); clean(ax, grid=True)
     model_colors = {"elastic_net": BLUE, "svm_rbf": FAIL, "xgboost": SUCCESS}
-    for model in MODELS:
-        vals = [macro.loc[(rep, model), "auroc"] for rep in REPS]
-        ax.plot(x, vals, marker=MODEL_MARKERS[model], ms=5.2, lw=1.6,
-                color=model_colors[model], label=MODEL_NAMES[model], zorder=3)
-    ax.axhline(.5, color="#A9B0B5", lw=.75, ls=(0, (2, 2)), zorder=0)
-    ax.set_xticks(x, [REP_NAMES[r] for r in REPS])
-    ax.set_ylim(.45, 1.01); ax.set_xlim(-.15, 2.15)
-    ax.set_ylabel("External macro AUROC")
-    ax.legend(loc="upper center", bbox_to_anchor=(.5,-.32), ncol=3,
-              fontsize=5.8, columnspacing=.45, handletextpad=.25)
+    row_specs = [(rep, model) for rep in REPS for model in MODELS]
+    row_y = np.arange(len(row_specs))[::-1]
+    for yi, (rep, model) in zip(row_y, row_specs):
+        dev_oof = float(tuning.loc[(rep, model)])
+        geo_macro = float(macro.loc[(rep, model), "auroc"])
+        color = model_colors[model]
+        ax.plot([dev_oof, geo_macro], [yi, yi], color="#C7CDD1", lw=1.15, zorder=1)
+        ax.scatter(dev_oof, yi, s=27, facecolor="white", edgecolor=color,
+                   linewidth=.95, zorder=3)
+        ax.scatter(geo_macro, yi, s=25, color=color, edgecolor="white",
+                   linewidth=.35, zorder=4)
+    ax.axvline(.5, color="#9BA4AA", lw=.7, ls=(0,(2,2)), zorder=0)
+    ax.set_yticks(row_y, [f"{REP_NAMES[rep]} · {MODEL_NAMES[model]}" for rep, model in row_specs])
+    ax.tick_params(axis="y", labelsize=6.0, length=0)
+    ax.set_xlim(.45, 1.005); ax.set_ylim(-.6, len(row_specs)-.4)
+    ax.set_xlabel("AUROC")
+    ax.set_box_aspect(.34)
+    fig.legend(handles=[
+        Line2D([0],[0], marker="o", color="none", markerfacecolor="white",
+               markeredgecolor=INK, label="Development OOF"),
+        Line2D([0],[0], marker="o", color="none", markerfacecolor=BLUE,
+               markeredgecolor="white", label="Five-GEO macro")],
+        loc="upper right", bbox_to_anchor=(.985,.995), ncol=2, fontsize=5.8,
+        handletextpad=.3, columnspacing=.8)
 
-    ax_b = fig.add_subplot(gs[0, 1]); ax = ax_b; panel(ax, "B"); clean(ax, grid=True)
+    ax_b = fig.add_subplot(gs[1, 0]); ax = ax_b; panel(ax, "B"); clean(ax, grid=True)
     ax.tick_params(axis="y", pad=24)
     interaction = effects[
         effects["metric"].eq("auroc")
@@ -206,7 +205,7 @@ def figure_2(data_dir: Path, out_dir: Path) -> None:
     ax.set_xlabel("AUROC interaction contrast")
     ax.set_xlim(-.70, .08)
 
-    ax_c = fig.add_subplot(gs[0, 2]); ax = ax_c; panel(ax, "C"); clean(ax, grid=True)
+    ax_c = fig.add_subplot(gs[1, 1]); ax = ax_c; panel(ax, "C"); clean(ax, grid=True)
     base = primary.query("model == 'svm_rbf' and representation == 'single_sample_rank'").set_index("cohort")
     shared = control.query("design == 'TCGA_to_GEO' and model == 'svm_rbf' and representation == 'single_sample_rank'").set_index("cohort")
     ypos = np.arange(len(COHORTS))[::-1]
@@ -227,7 +226,10 @@ def figure_2(data_dir: Path, out_dir: Path) -> None:
         fontsize=5.8, handletextpad=.30)
     save_figure(fig, out_dir, "Figure_2", audit_axes=[ax_a, ax_b, ax_c],
                 panel_ids=["A", "B", "C"],
-                row_groups=[{"id":"equal-square-row","panels":["A","B","C"]}])
+                row_groups=[{"id":"comparison-row","panels":["A"]},
+                            {"id":"interpretation-row","panels":["B","C"]}],
+                exemptions=[{"panels":["A"],"checks":["panel-width"],
+                             "reason":"The paired development-to-external comparison spans the full row."}])
 
 
 def figure_3(data_dir: Path, out_dir: Path) -> None:
@@ -287,6 +289,11 @@ def figure_3(data_dir: Path, out_dir: Path) -> None:
         ax.plot([-lim, lim], [-lim, lim], color=FAIL, lw=.75, ls=(0,(2,2)))
         ax.set_xscale("symlog", linthresh=.1); ax.set_yscale("symlog", linthresh=.1)
         ax.set_xlim(-lim, lim); ax.set_ylim(-lim, lim)
+        ticks = np.array([-3, -1, -.1, 0, .1, 1, 3], dtype=float)
+        ticks = ticks[np.abs(ticks) <= lim]
+        ax.set_xticks(ticks); ax.set_yticks(ticks)
+        ax.xaxis.set_major_formatter(FormatStrFormatter("%g"))
+        ax.yaxis.set_major_formatter(FormatStrFormatter("%g"))
         ax.set_xlabel(f"TCGA $g$ ({label})")
         ax.set_ylabel(f"GSE13294 $g$ ({label})")
 
@@ -308,21 +315,21 @@ def figure_3(data_dir: Path, out_dir: Path) -> None:
         loc="upper center", bbox_to_anchor=(.5,-.22), ncol=2, fontsize=5.6, handletextpad=.3)
 
     ax_f = fig.add_subplot(gs[1, 2]); ax = ax_f; panel(ax, "F"); clean(ax, grid=True)
-    c = concord.query("subset == 'common_all'")
+    c = concord.query("subset == 'top_decile'")
     ylabels = [COHORT_SHORT[q] for q in COHORTS]
     ypos = np.arange(len(COHORTS))[::-1]
     for yi, cohort in zip(ypos, COHORTS):
         for rep, offset, color in [("unadjusted", .10, FIXED), ("rank", -.10, RANK)]:
-            val = c.query("cohort == @cohort and representation == @rep").spearman
+            val = c.query("cohort == @cohort and representation == @rep").direction_agreement
             if len(val):
                 ax.scatter(float(val.iloc[0]), yi + offset, s=24, color=color,
                            edgecolor="white", linewidth=.35, zorder=3)
-        a = float(c.query("cohort == @cohort and representation == 'unadjusted'").spearman.iloc[0])
-        b = float(c.query("cohort == @cohort and representation == 'rank'").spearman.iloc[0])
+        a = float(c.query("cohort == @cohort and representation == 'unadjusted'").direction_agreement.iloc[0])
+        b = float(c.query("cohort == @cohort and representation == 'rank'").direction_agreement.iloc[0])
         ax.plot([a,b],[yi+.10,yi-.10],color=LIGHT,lw=1.2,zorder=1)
     ax.set_yticks(ypos, ylabels)
-    ax.set_xlim(0,1); ax.set_ylim(-.6,len(COHORTS)-.4)
-    ax.set_xlabel("Spearman correlation of gene effects")
+    ax.set_xlim(.90,1.005); ax.set_xticks([.90,.95,1.0]); ax.set_ylim(-.6,len(COHORTS)-.4)
+    ax.set_xlabel("Top-decile direction agreement")
     ax.legend(handles=[Line2D([0],[0],marker="o",color="none",markerfacecolor=FIXED,
                               markeredgecolor=FIXED,label="Log"),
                        Line2D([0],[0],marker="o",color="none",markerfacecolor=RANK,
@@ -346,88 +353,53 @@ def figure_4(data_dir: Path, source_data_dir: Path, out_dir: Path) -> None:
     contrib = read_csv(data_dir, "support_vector_distance_contributions")
     predictions = read_csv(data_dir, "predictions")
     refits = read_csv(data_dir, "rank_svm_controlled_refits")
-
-    fig = plt.figure(figsize=(7.18, 7.18))
-    gs = fig.add_gridspec(2, 3, hspace=.78, wspace=.70)
+    fit = read_csv(data_dir, "rank_svm_fit_summary").iloc[0]
+    patient_distance = read_csv(data_dir, "support_vector_distance_patient")
+    fig = plt.figure(figsize=(7.18, 4.75))
+    gs = fig.add_gridspec(2, 6, height_ratios=[1, 1], hspace=.82, wspace=.78)
     cohorts = ["TCGA_COAD", *COHORTS]
 
-    # A: input displacement before the SVM geometry is formed.
+    # A: RPS11 within-sample ranks, shown alongside the five external cohorts.
     rps = read_csv(source_data_dir, "rps11_sample_ranks").rename(
         columns={"rps11_percentile_rank": "rank"})
-    ax_a = fig.add_subplot(gs[0, 0]); ax = ax_a; panel(ax, "A"); clean(ax)
-    groups = [rps.query("cohort == @c")["rank"].to_numpy() for c in cohorts]
-    vp = ax.violinplot(groups, positions=np.arange(6), showextrema=False, widths=.76)
-    for body, c in zip(vp["bodies"], [COHORT_COLORS[c] for c in cohorts]):
-        body.set_facecolor(c); body.set_edgecolor("none"); body.set_alpha(.48)
-    ax.scatter(np.arange(6), [np.median(g) for g in groups], s=15, color=INK, zorder=3)
-    ax.set_xticks(range(6), ["TCGA", *[COHORT_SHORT[c] for c in COHORTS]], rotation=45,
-                  ha="right", rotation_mode="anchor", fontsize=5.2)
-    ax.tick_params(axis="x", length=0, pad=7)
+    ax_a = fig.add_subplot(gs[0, :2]); ax = ax_a; panel(ax, "A"); clean(ax)
+    rank_groups = [rps.query("cohort == @c")["rank"].to_numpy() for c in cohorts]
+    violin = ax.violinplot(rank_groups, positions=np.arange(len(cohorts)),
+                           showextrema=False, widths=.76)
+    for body, cohort in zip(violin["bodies"], cohorts):
+        body.set_facecolor(COHORT_COLORS[cohort]); body.set_edgecolor("none"); body.set_alpha(.48)
+    ax.scatter(np.arange(len(cohorts)), [np.median(g) for g in rank_groups],
+               s=14, color=INK, zorder=3)
+    ax.set_xticks(range(len(cohorts)), ["TCGA", *[COHORT_SHORT[c] for c in COHORTS]],
+                  rotation=45, ha="right", rotation_mode="anchor", fontsize=5.1)
+    ax.tick_params(axis="x", length=0, pad=6)
     ax.set_ylim(0, 1.02); ax.set_ylabel("RPS11 percentile rank")
 
-    agg = contrib.groupby("gene", as_index=False).agg(
-        training_sd=("discovery_scale", "first"),
-        distance_share=("fraction_total_squared_distance", "mean"),
-    )
-
-    # B: the small training scale corresponds to a large standardization weight.
-    ax_b = fig.add_subplot(gs[0, 1]); ax = ax_b; panel(ax, "B"); clean(ax, grid=True)
-    ax.scatter(agg.training_sd, 1 / agg.training_sd, s=12, color="#AEB6BB", alpha=.70,
-               edgecolor="none", rasterized=True)
-    rr = agg.query("gene == 'RPS11'").iloc[0]
-    ax.scatter(rr.training_sd, 1 / rr.training_sd, s=48, color=FAIL, edgecolor="white", lw=.55, zorder=4)
-    ax.set_xscale("log"); ax.set_yscale("log")
-    ax.set_xlabel("Training rank SD"); ax.set_ylabel("1 / training rank SD")
-
-    # C: all selected genes, ranked by their contribution to external squared distance.
-    ax_c = fig.add_subplot(gs[0, 2]); ax = ax_c; panel(ax, "C"); clean(ax, grid=True)
-    ranked = agg.sort_values("distance_share", ascending=False).reset_index(drop=True)
-    xpos = np.arange(1, len(ranked) + 1)
-    colors = np.where(ranked.gene.eq("RPS11"), FAIL, "#B8C0C5")
-    ax.scatter(xpos, ranked.distance_share * 100, s=9, color=colors, edgecolor="none", rasterized=True)
-    rpos = int(ranked.index[ranked.gene.eq("RPS11")][0]) + 1
-    rval = float(ranked.loc[rpos - 1, "distance_share"] * 100)
-    ax.annotate("RPS11", (rpos, rval), xytext=(5, -10), textcoords="offset points",
-                color=FAIL, fontsize=6.8, fontweight="bold")
-    ax.set_yscale("log"); ax.set_xlabel("Gene rank by contribution"); ax.set_ylabel("Distance contribution (%)")
-
-    # D: exact within-development and development-by-external pair distributions.
-    ax_d = fig.add_subplot(gs[1, 0]); ax = ax_d; panel(ax, "D"); clean(ax, grid=True)
-    k = read_csv(data_dir, "rank_svm_kernel_pair_summary").set_index("pair_set")
-    groups = [("TCGA within", "Within TCGA\n12,720 pairs", BLUE),
-              ("TCGA x five GEO cohorts", "TCGA × GEO\n77,760 pairs", FAIL)]
-    for yi, (key, label, color) in enumerate(groups):
-        row = k.loc[key]
-        lo, med, hi = row.neglog10_kernel_q025, row.neglog10_kernel_median, row.neglog10_kernel_q975
-        ax.plot([lo, hi], [yi, yi], color=color, lw=2.0, zorder=2)
-        ax.scatter(med, yi, s=28, color=color, edgecolor="white", lw=.45, zorder=3)
-    ax.set_xscale("log"); ax.set_yticks([0, 1], [z[1] for z in groups])
-    ax.set_xlabel("−log10 K")
-
-    # E: preserve the user-selected expanded probability view. Only x is jittered;
-    # every point retains its saved probability on the y-axis.
-    ax_e = fig.add_subplot(gs[1, 1]); ax = ax_e; panel(ax, "E"); clean(ax)
-    pred = predictions.query("design == 'TCGA_to_GEO' and representation == 'single_sample_rank' and model == 'svm_rbf'").copy()
-    threshold_values = pred["threshold"].to_numpy(dtype=float)
-    threshold = float(threshold_values[np.isfinite(threshold_values)][0])
+    # B: user-approved expanded probability view. Y values are read directly from
+    # the saved predictions; deterministic horizontal offsets are used only to show samples.
+    ax_b = fig.add_subplot(gs[0, 2:]); ax = ax_b; panel(ax, "B"); clean(ax)
+    pred = predictions.query(
+        "design == 'TCGA_to_GEO' and representation == 'single_sample_rank' and model == 'svm_rbf'").copy()
+    thresholds = pred["threshold"].to_numpy(dtype=float)
+    threshold = float(thresholds[np.isfinite(thresholds)][0])
     for i, cohort in enumerate(COHORTS):
         g = pred.query("cohort == @cohort").sort_values("sample_id")
-        x = i + np.linspace(-.16, .16, len(g))
-        y = g["probability"].to_numpy()
+        x = i + np.linspace(-.34, .34, len(g))
+        y = g["probability"].to_numpy(dtype=float)
         labels = g["label"].to_numpy(dtype=int)
         for label, marker, color in [(0, "o", BLUE), (1, "^", AMBER)]:
             mask = labels == label
             if mask.any():
                 ax.scatter(x[mask], y[mask], s=8, marker=marker, color=color, alpha=.58,
                            edgecolor="white", linewidth=.2, rasterized=True)
-        ax.text(i, .015, f"n={len(g)}", transform=ax.get_xaxis_transform(),
+        ax.text(i, .035, f"n={len(g)}", transform=ax.get_xaxis_transform(),
                 ha="center", va="bottom", fontsize=5.4, color=MUTED)
-    center = float(pred.probability.mean())
-    low, high = center - .012, center + .012
-    ax.set_ylim(low, high)
-    ax.set_yticks(np.linspace(low, high, 5))
-    ax.set_xticks(range(5), [COHORT_SHORT[c] for c in COHORTS], rotation=45, ha="right", rotation_mode="anchor")
-    ax.set_ylabel("MSI probability"); ax.set_xlabel("External cohort")
+    ax.set_ylim(.211, .235)
+    ax.set_yticks([.211, .217, .223, .229, .235])
+    ax.yaxis.set_major_formatter(FormatStrFormatter("%.3f"))
+    ax.set_xticks(range(5), [COHORT_SHORT[c] for c in COHORTS], rotation=34,
+                  ha="right", rotation_mode="anchor", fontsize=5.8)
+    ax.set_ylabel("Predicted MSI probability"); ax.set_xlabel("External cohort")
     ax.text(.98, .96, f"Locked threshold = {threshold:.3f}\n(off displayed scale)",
             transform=ax.transAxes, ha="right", va="top", fontsize=5.3, color=INK,
             bbox={"boxstyle":"square,pad=.22","facecolor":"white","edgecolor":LIGHT,"linewidth":.55})
@@ -436,24 +408,119 @@ def figure_4(data_dir: Path, source_data_dir: Path, out_dir: Path) -> None:
                        Line2D([0],[0],marker="^",color="none",markerfacecolor=AMBER,
                               markeredgecolor="white",label="MSI")],
               loc="upper left",frameon=False,ncol=2,fontsize=5.5,handletextpad=.25)
+    ax.set_box_aspect(.55)
 
-    # F: relation between training variance and external distance contribution.
-    ax_f = fig.add_subplot(gs[1, 2]); ax = ax_f; panel(ax, "F"); clean(ax)
-    agg = contrib.groupby("gene", as_index=False).agg(
-        training_sd=("discovery_scale", "first"),
+    # C: each patient's maximum kernel similarity to any fitted support vector.
+    ax_c = fig.add_subplot(gs[1, :2]); ax = ax_c; panel(ax, "C"); clean(ax)
+    gamma = float(fit.gamma)
+    patient_distance["neglog10_max_similarity"] = (
+        gamma * patient_distance["nearest_squared_distance"] / np.log(10.0))
+    ypos = np.arange(len(COHORTS))[::-1]
+    for yi, cohort in zip(ypos, COHORTS):
+        g = patient_distance.query("cohort == @cohort").sort_values("sample_id")
+        # The categorical-axis offset is visual only; every x value is the exact
+        # transformed nearest-support-vector distance for that sample.
+        yoff = ((np.arange(len(g)) % 11) / 10 - .5) * .22
+        ax.scatter(g.neglog10_max_similarity, yi + yoff, s=6, color=COHORT_COLORS[cohort],
+                   alpha=.43, edgecolor="none", rasterized=True)
+    train_reference = -np.log10(float(fit.train_kernel_offdiag_mean))
+    ax.axvline(train_reference, color=FAIL, lw=.9, ls=(0,(2,1.5)),
+               label="Training mean off-diagonal K")
+    ax.set_xscale("log"); ax.set_xlim(.1, 5000)
+    ax.set_xticks([.1, 1, 10, 100, 1000], ["0.1", "1", "10", "100", "1,000"])
+    ax.set_yticks(ypos, [COHORT_SHORT[c] for c in COHORTS])
+    ax.set_xlabel("−log10(max RBF similarity)")
+    ax.text(.04,.035,f"Training mean K = {float(fit.train_kernel_offdiag_mean):.3f}",
+            transform=ax.transAxes,ha="left",va="bottom",fontsize=5.0,color=FAIL)
+
+    # D: selected genes ordered by their mean share of external squared distance.
+    ax_d = fig.add_subplot(gs[1, 2:4]); ax = ax_d; panel(ax, "D"); clean(ax, grid=True)
+    gene_share = contrib.groupby("gene", as_index=False).agg(
         distance_share=("fraction_total_squared_distance", "mean"))
-    ax.scatter(agg.training_sd, agg.distance_share, s=12, color="#AEB6BB", alpha=.72,
-               edgecolor="none", rasterized=True)
-    rr = agg.query("gene == 'RPS11'").iloc[0]
-    ax.scatter(rr.training_sd, rr.distance_share, s=40, color=FAIL, edgecolor="white", lw=.5, zorder=3)
-    ax.annotate("RPS11", (rr.training_sd, rr.distance_share), xytext=(5,5),
-                textcoords="offset points", fontsize=6.2, color=FAIL, fontweight="bold")
-    ax.set_xscale("log"); ax.set_yscale("log")
-    ax.set_xlabel("Training rank SD"); ax.set_ylabel("Distance contribution")
-    save_figure(fig, out_dir, "Figure_4", audit_axes=[ax_a, ax_b, ax_c, ax_d, ax_e, ax_f],
-                panel_ids=["A", "B", "C", "D", "E", "F"],
-                row_groups=[{"id":"top-row","panels":["A","B","C"]}, {"id":"bottom-row","panels":["D","E","F"]}],
-                column_groups=[{"id":"left-column","panels":["A","D"]}, {"id":"middle-column","panels":["B","E"]}, {"id":"right-column","panels":["C","F"]}])
+    ranked = gene_share.sort_values("distance_share", ascending=False).reset_index(drop=True)
+    xpos = np.arange(1, len(ranked) + 1)
+    share_pct = ranked.distance_share.to_numpy() * 100
+    color = np.where(ranked.gene.eq("RPS11"), FAIL, "#B8C0C5")
+    ax.scatter(xpos, share_pct, s=9, color=color, edgecolor="none", rasterized=True)
+    rps_pos = int(ranked.index[ranked.gene.eq("RPS11")][0]) + 1
+    ax.annotate("RPS11", (rps_pos, float(share_pct[rps_pos - 1])), xytext=(5, -10),
+                textcoords="offset points", color=FAIL, fontsize=6.2, fontweight="bold")
+    ax.set_yscale("log"); ax.set_xlabel("Genes, ranked by contribution")
+    ax.set_ylabel("Mean distance contribution (%)")
+
+    # E: intervention summaries from the latest saved refits. Thin ranges show
+    # the five cohort estimates; filled markers show the corresponding macro mean.
+    ax_e = fig.add_subplot(gs[1, 4:]); ax = ax_e; panel(ax, "E"); clean(ax, grid=True)
+    variant_order = ["refit_reference", "drop_RPS11", "drop_CCDC68", "drop_ARNTL2", "scale_floor_0.01"]
+    variant_names = {"refit_reference":"All features", "drop_RPS11":"Drop RPS11",
+                     "drop_CCDC68":"Drop CCDC68", "drop_ARNTL2":"Drop ARNTL2",
+                     "scale_floor_0.01":"SD floor 0.01"}
+    metric_specs = [("auroc", "macro_auroc", BLUE, "o"),
+                    ("balanced_accuracy", "macro_balanced_accuracy", AMBER, "s")]
+    ybase = np.arange(len(variant_order))[::-1]
+    for yi, variant in zip(ybase, variant_order):
+        row = refits.query("variant == @variant").iloc[0]
+        for offset, (metric, macro_col, color, marker) in zip([.10, -.10], metric_specs):
+            values = np.array([float(row[f"{c}_{metric}"]) for c in COHORTS])
+            ax.plot([values.min(), values.max()], [yi + offset, yi + offset],
+                    color=color, alpha=.42, lw=1.5, zorder=1)
+            ax.scatter(float(row[macro_col]), yi + offset, s=23, marker=marker,
+                       color=color, edgecolor="white", linewidth=.35, zorder=3)
+    ax.axvline(.5, color="#9BA4AA", lw=.7, ls=(0,(2,2)))
+    ax.set_yticks(ybase, [variant_names[v] for v in variant_order], fontsize=5.1)
+    ax.tick_params(axis="y", length=0)
+    ax.set_xlim(.45, 1.005); ax.set_ylim(-.55, len(variant_order)-.45)
+    ax.set_xlabel("External performance")
+    ax.legend(handles=[Line2D([0],[0],marker="o",color="none",markerfacecolor=BLUE,
+                              markeredgecolor="white",label="AUROC"),
+                       Line2D([0],[0],marker="s",color="none",markerfacecolor=AMBER,
+                              markeredgecolor="white",label="Locked balanced accuracy")],
+              loc="upper right",fontsize=5.0,handletextpad=.25)
+
+    save_figure(fig, out_dir, "Figure_4", audit_axes=[ax_a, ax_b, ax_c, ax_d, ax_e],
+                panel_ids=["A", "B", "C", "D", "E"],
+                row_groups=[{"id":"probability-row","panels":["A","B"]},
+                            {"id":"mechanism-row","panels":["C","D","E"]}],
+                exemptions=[{"panels":["B"],"checks":["panel-width"],
+                             "reason":"The expanded-scale probability panel spans four grid columns."}])
+
+
+def update_rank_svm_calibration_csv(data_dir: Path) -> pd.DataFrame:
+    """Rebuild Figure 5F bins from the saved patient-level predictions."""
+    primary = read_csv(data_dir, "predictions").query(
+        "design == 'TCGA_to_GEO' and cohort == 'GSE13294' and representation == 'single_sample_rank' and model == 'svm_rbf'")
+    shared = read_csv(data_dir, "fixed_feature_control_predictions").query(
+        "design == 'TCGA_to_GEO' and cohort == 'GSE13294' and representation == 'single_sample_rank' and model == 'svm_rbf' and feature_panel == 'full_discovery_fixed_200'")
+    drop_rps11 = read_csv(data_dir, "rank_svm_controlled_refit_predictions").query(
+        "variant == 'drop_RPS11' and cohort == 'GSE13294'")
+    prediction_sets = {"primary": primary, "shared_panel": shared, "drop_RPS11": drop_rps11}
+    rows = []
+    for condition, frame in prediction_sets.items():
+        probabilities = frame.probability.to_numpy(dtype=float)
+        if len(probabilities) == 0:
+            raise ValueError(f"No saved predictions available for calibration condition: {condition}")
+        if np.ptp(probabilities) <= 1e-6:
+            groups = [frame]
+        else:
+            edges = np.unique(np.quantile(probabilities, np.linspace(0, 1, 6)))
+            if len(edges) <= 1:
+                groups = [frame]
+            else:
+                bins = pd.cut(probabilities, bins=edges, labels=False, include_lowest=True)
+                groups = [frame.iloc[np.flatnonzero(bins == b)] for b in sorted(pd.Series(bins).dropna().unique())]
+        for bin_id, group in enumerate(groups):
+            rows.append({
+                "condition": condition,
+                "cohort": "GSE13294",
+                "bin": bin_id,
+                "n": int(len(group)),
+                "mean_probability": float(group.probability.mean()),
+                "observed_fraction": float(group.label.mean()),
+                "threshold": float(group.threshold.iloc[0]),
+            })
+    result = pd.DataFrame(rows)
+    result.to_csv(data_dir / "rank_svm_gse13294_calibration.csv", index=False, float_format="%.10g")
+    return result
 
 
 def figure_5(data_dir: Path, out_dir: Path) -> None:
@@ -512,49 +579,43 @@ def figure_5(data_dir: Path, out_dir: Path) -> None:
     ax_d.set_xlim(0,1); ax_d.set_ylim(-.55,1.55); ax_d.set_yticks([0,1],["Sensitivity","Specificity"])
     ax_d.set_xlabel("Mean across cohorts")
 
-    # E: GSE13294 sample probabilities. Only x is offset to make coincident points visible.
+    # E: jointly display discrimination and locked-threshold classification.
     ax_e = fig.add_subplot(gs[1, 1]); axes.append(ax_e); panel(ax_e, "E"); clean(ax_e)
-    primary = read_csv(data_dir,"predictions").query(
-        "design == 'TCGA_to_GEO' and cohort == 'GSE13294' and representation == 'single_sample_rank' and model == 'svm_rbf'")
-    shared = read_csv(data_dir,"fixed_feature_control_predictions").query(
-        "design == 'TCGA_to_GEO' and cohort == 'GSE13294' and representation == 'single_sample_rank' and model == 'svm_rbf' and feature_panel == 'full_discovery_fixed_200'")
-    refit = read_csv(data_dir,"rank_svm_controlled_refit_predictions").query(
-        "variant == 'drop_RPS11' and cohort == 'GSE13294'")
-    pred_sets = {"primary": primary, "shared_panel": shared, "drop_RPS11": refit}
-    for i, condition in enumerate(conditions):
-        g = pred_sets[condition].sort_values("sample_id")
-        x = i + np.linspace(-.20,.20,len(g))
-        yy = g.label.to_numpy(dtype=int)
-        pp = g.probability.to_numpy(dtype=float)
-        for label, marker, color in [(0,"o",BLUE),(1,"^",AMBER)]:
-            mask = yy == label
-            ax_e.scatter(x[mask],pp[mask],s=7,marker=marker,color=color,alpha=.55,
-                         edgecolor="white",linewidth=.18,rasterized=True)
-        threshold = float(g.threshold.iloc[0])
-        ax_e.plot([i-.23,i+.23],[threshold,threshold],color=colors[condition],lw=1.0,ls=(0,(2,1.5)))
-    ax_e.set_xticks(range(3),[labels[c] for c in conditions],rotation=25,ha="right",rotation_mode="anchor",fontsize=5.3)
-    ax_e.set_ylim(0,1); ax_e.set_ylabel("Predicted probability")
-    ax_e.legend(handles=[Line2D([0],[0],marker="o",color="none",markerfacecolor=BLUE,
-                                markeredgecolor="white",label="MSS"),
-                         Line2D([0],[0],marker="^",color="none",markerfacecolor=AMBER,
-                                markeredgecolor="white",label="MSI")],
-                loc="upper center",bbox_to_anchor=(.5,-.25),ncol=2,fontsize=5.5,handletextpad=.25)
+    ax_e.plot([.45, 1.0], [.45, 1.0], color="#9BA4AA", lw=.7, ls=(0,(2,2)), zorder=0)
+    for condition in conditions:
+        sub = summary.query("condition == @condition")
+        cohort_rows = sub.query("cohort != 'macro'")
+        ax_e.scatter(cohort_rows.auroc, cohort_rows.balanced_accuracy, s=17,
+                     color=colors[condition], alpha=.55, edgecolor="white",
+                     linewidth=.3, zorder=2)
+        macro_row = sub.query("cohort == 'macro'").iloc[0]
+        ax_e.scatter(float(macro_row.auroc), float(macro_row.balanced_accuracy),
+                     s=42, marker="D", color=colors[condition], edgecolor="white",
+                     linewidth=.45, zorder=3)
+    ax_e.set_xlim(.45, 1.0); ax_e.set_ylim(.45, 1.0); ax_e.set_box_aspect(1)
+    ax_e.set_xlabel("AUROC"); ax_e.set_ylabel("Locked balanced accuracy")
+    ax_e.legend(handles=[Line2D([0],[0],marker="o",color="none",markerfacecolor=INK,
+                                markeredgecolor="white",label="Cohort"),
+                         Line2D([0],[0],marker="D",color="none",markerfacecolor=INK,
+                                markeredgecolor="white",label="Macro")],
+                loc="upper left",fontsize=5.3,handletextpad=.3)
 
-    # F: five equal-count calibration bins for the same cohort and three systems.
+    # F: tied primary scores form one pooled calibration bin; variable scores
+    # retain equal-frequency bins generated from the saved sample-level predictions.
     ax_f = fig.add_subplot(gs[1, 2]); axes.append(ax_f); panel(ax_f, "F"); clean(ax_f)
-    curves = read_csv(data_dir,"rank_svm_gse13294_calibration")
+    curves = update_rank_svm_calibration_csv(data_dir)
     ax_f.plot([0,1],[0,1],color="#9BA4AA",lw=.7,ls=(0,(2,2)))
     for condition in conditions:
         g = curves.query("condition == @condition").sort_values("mean_probability")
-        ax_f.plot(g.mean_probability,g.observed_fraction,color=colors[condition],
-                  lw=1.0,label=labels[condition])
+        if len(g) > 1:
+            ax_f.plot(g.mean_probability,g.observed_fraction,color=colors[condition],
+                      lw=1.0,label=labels[condition])
         for _, point in g.iterrows():
             ax_f.scatter(point.mean_probability,point.observed_fraction,
                          s=12 + 1.2*point.n,facecolor="none",edgecolor=colors[condition],
                          linewidth=.5,zorder=3)
     ax_f.set_xlim(0,1); ax_f.set_ylim(0,1)
     ax_f.set_xlabel("Predicted probability"); ax_f.set_ylabel("Observed MSI fraction")
-    ax_f.legend(loc="upper center",bbox_to_anchor=(.5,-.25),ncol=1,fontsize=5.2,handletextpad=.25)
     fig.legend(handles=[Line2D([0],[0],marker="o",color="none",markerfacecolor=colors[c],
                                markeredgecolor="white",label=labels[c]) for c in conditions],
                loc="upper center",bbox_to_anchor=(.50,1.01),ncol=3,fontsize=5.7,
@@ -570,6 +631,8 @@ def figure_5(data_dir: Path, out_dir: Path) -> None:
 def supplement_1(data_dir: Path,out_dir: Path) -> None:
     curves=read_csv(data_dir,"calibration_curves").query(
         "design == 'TCGA_to_GEO' and model == 'elastic_net' and representation in ['fixed_log_expression','single_sample_rank']")
+    predictions=read_csv(data_dir,"predictions").query(
+        "design == 'TCGA_to_GEO' and model == 'elastic_net' and representation in ['fixed_log_expression','single_sample_rank']")
     fig,axes=plt.subplots(2,3,figsize=(7.18,4.65),gridspec_kw={"hspace":.58,"wspace":.42})
     for i,(ax,cohort) in enumerate(zip(axes.flat,COHORTS)):
         clean(ax); panel(ax,chr(65+i))
@@ -577,6 +640,11 @@ def supplement_1(data_dir: Path,out_dir: Path) -> None:
         for rep in ["fixed_log_expression","single_sample_rank"]:
             g=curves.query("cohort == @cohort and representation == @rep").sort_values("predicted_probability")
             ax.plot(g.predicted_probability,g.smoothed_observed_probability,color=REP_COLORS[rep],lw=1.35,label=REP_NAMES[rep])
+            scores=predictions.query("cohort == @cohort and representation == @rep").probability.to_numpy(dtype=float)
+            rug_y=-.025 if rep=="fixed_log_expression" else -.050
+            ax.plot(scores,np.full(len(scores),rug_y),linestyle="none",marker="|",markersize=2.5,
+                    markeredgewidth=.45,color=REP_COLORS[rep],alpha=.24,
+                    transform=ax.get_xaxis_transform(),clip_on=False,rasterized=True)
         ax.set_xlim(0,1); ax.set_ylim(0,1); ax.set_aspect("equal",adjustable="box")
         ax.set_xlabel(f"{COHORT_SHORT[cohort]} predicted probability")
         ax.set_ylabel("Smoothed observed fraction")
@@ -590,75 +658,95 @@ def supplement_1(data_dir: Path,out_dir: Path) -> None:
                              "reason":"The final grid cell is intentionally empty."}])
 
 
-def supplement_2(data_dir: Path,out_dir: Path) -> None:
-    metrics=read_csv(data_dir,"metrics")
-    base=metrics.query("design == 'TCGA_to_GEO' and model == 'svm_rbf' and representation == 'single_sample_rank'").set_index("cohort")
-    shared=read_csv(data_dir,"fixed_feature_control_metrics").query(
-        "design == 'TCGA_to_GEO' and model == 'svm_rbf' and representation == 'single_sample_rank'").set_index("cohort")
-    fig,axes=plt.subplots(1,3,figsize=(7.18,2.45),gridspec_kw={"wspace":.38})
-    specs=[("auroc","AUROC",(.45,1.02)),("balanced_accuracy","Balanced accuracy",(.45,1.02)),
-           ("brier_skill","Brier skill",(-1.6,.8))]
-    for j,(ax,(metric,label,xlim)) in enumerate(zip(axes,specs)):
-        clean(ax,grid=True); panel(ax,chr(65+j))
-        y=np.arange(len(COHORTS))[::-1]
-        for yi,cohort in zip(y,COHORTS):
-            a,b=base.loc[cohort,metric],shared.loc[cohort,metric]
-            ax.plot([a,b],[yi,yi],color=LIGHT,lw=2)
-            ax.scatter(a,yi,s=25,facecolor="white",edgecolor=FIXED,lw=.9,zorder=3)
-            ax.scatter(b,yi,s=25,color=RANK,edgecolor="white",lw=.4,zorder=3)
-        ax.set_xlim(*xlim); ax.set_xlabel(label)
-        if j==0: ax.set_yticks(y,[COHORT_SHORT[c] for c in COHORTS])
-        else: ax.set_yticks(y,[]); ax.tick_params(axis="y",length=0)
-        if metric=="brier_skill": ax.axvline(0,color="#9BA4AA",lw=.75,ls=(0,(2,2)))
-    handles=[Line2D([0],[0],marker="o",color="none",markerfacecolor="white",markeredgecolor=FIXED,label="Specific panel"),
-             Line2D([0],[0],marker="o",color="none",markerfacecolor=RANK,markeredgecolor=RANK,label="Shared panel")]
-    fig.legend(handles=handles,loc="upper center",bbox_to_anchor=(.52,1.02),ncol=2)
-    save_figure(fig,out_dir,"Figure_S4",audit_axes=list(axes),panel_ids=["A","B","C"],
-                row_groups=[{"id":"metric-row","panels":["A","B","C"]}])
-
-
 def supplement_3(data_dir: Path,source_data_dir: Path,out_dir: Path) -> None:
-    cohorts=["TCGA_COAD",*COHORTS]
-    rps=read_csv(source_data_dir,"rps11_sample_ranks").rename(columns={
-        "rps11_input_value":"raw", "rps11_percentile_rank":"rank"})
-    contrib=read_csv(data_dir,"support_vector_distance_contributions")
-    fig,axes=plt.subplots(1,3,figsize=(7.18,3.0),gridspec_kw={"wspace":.50})
-    for idx,(ax,col,ylabel) in enumerate([(axes[0],"raw","RPS11 input value"),(axes[1],"rank","Within-sample percentile rank")]):
-        clean(ax); panel(ax,chr(65+idx))
-        groups=[rps.query("cohort == @c")[col].to_numpy() for c in cohorts]
-        vp=ax.violinplot(groups,positions=np.arange(6),showextrema=False,widths=.75)
-        for body,c in zip(vp["bodies"],[COHORT_COLORS[c] for c in cohorts]):
-            body.set_facecolor(c); body.set_edgecolor("none"); body.set_alpha(.45)
-        med=[np.median(g) for g in groups]
-        ax.scatter(np.arange(6),med,s=14,color=INK,zorder=3)
-        ax.set_xticks(range(6),["TCGA",*[COHORT_SHORT[c] for c in COHORTS]],rotation=60,ha="right",rotation_mode="anchor")
-        ax.set_ylabel(ylabel)
-    ax=axes[2]; clean(ax); panel(ax,"C")
-    agg=contrib.groupby("gene",as_index=False).agg(rank_sd=("discovery_scale","first"),
-        distance_share=("fraction_total_squared_distance","mean"))
-    ax.scatter(agg.rank_sd,agg.distance_share,s=10,color="#AEB6BB",alpha=.65,edgecolor="none",rasterized=True)
-    rr=agg.query("gene == 'RPS11'").iloc[0]
-    ax.scatter(rr.rank_sd,rr.distance_share,s=42,color=FAIL,edgecolor="white",lw=.5,zorder=3)
-    ax.annotate("RPS11",(rr.rank_sd,rr.distance_share),xytext=(5,-9),textcoords="offset points",color=FAIL,fontsize=6.8)
-    ax.set_xscale("log"); ax.set_yscale("log")
-    ax.tick_params(labelsize=7.4)
-    ax.set_xlabel("Training rank SD"); ax.set_ylabel("Distance contribution")
-    save_figure(fig,out_dir,"Figure_S3",audit_axes=list(axes),panel_ids=["A","B","C"],
-                row_groups=[{"id":"evidence-row","panels":["A","B","C"]}])
+    original=read_csv(data_dir,"rank_svm_external_scores")
+    counterfactual=read_csv(data_dir,"rank_svm_frozen_counterfactual").set_index("cohort").loc[COHORTS]
+    patient_distance=read_csv(data_dir,"support_vector_distance_patient")
+    gamma=float(read_csv(data_dir,"rank_svm_fit_summary").gamma.iloc[0])
+    patient_distance["original_neglog10_kernel"]=(
+        gamma*patient_distance.nearest_squared_distance/np.log(10.0))
+    patient_distance["counterfactual_neglog10_kernel_same_sv"]=(
+        gamma*patient_distance.nearest_squared_distance*(1-patient_distance.rps11_fraction)/np.log(10.0))
+    original_summary=original.groupby("cohort").agg(
+        decision_mean=("decision_score","mean"), decision_sd=("decision_score","std"),
+        probability_mean=("probability","mean"), probability_sd=("probability","std"))
+    auc=read_csv(data_dir,"rank_svm_scenario_metrics").query(
+        "condition == 'primary' and cohort != 'macro'").set_index("cohort")
+
+    fig,axes=plt.subplots(2,2,figsize=(7.18,4.55),gridspec_kw={"hspace":.48,"wspace":.34})
+    fig.legend(handles=[Line2D([0],[0],marker="o",color="none",markerfacecolor=BLUE,
+                               markeredgecolor="white",label="Original"),
+                        Line2D([0],[0],marker="s",color="none",markerfacecolor=AMBER,
+                               markeredgecolor="white",label="RPS11 term removed")],
+               loc="upper center",bbox_to_anchor=(.5,.99),ncol=2,fontsize=6.2,handletextpad=.35)
+    ybase=np.arange(len(COHORTS))[::-1]
+    ax=axes[0,0]; clean(ax,grid=True); panel(ax,"A")
+    for yi,cohort in zip(ybase,COHORTS):
+        group=patient_distance.query("cohort == @cohort")
+        for yoff,column,color,marker in [
+            (.11,"original_neglog10_kernel",BLUE,"o"),
+            (-.11,"counterfactual_neglog10_kernel_same_sv",AMBER,"s")]:
+            values=group[column].to_numpy(dtype=float)
+            med=float(np.median(values)); lo,hi=np.quantile(values,[.025,.975])
+            ax.errorbar(med,yi+yoff,xerr=[[med-lo],[hi-med]],fmt=marker,ms=3.0,
+                        color=color,ecolor=color,capsize=1.3,lw=.75,zorder=3)
+    ax.set_yticks(ybase,[COHORT_SHORT[c] for c in COHORTS])
+    ax.set_ylim(-.55,len(COHORTS)-.45); ax.set_xlabel(r"$-\log_{10}$ RBF similarity")
+
+    specs=[(axes[0,1],"B","decision_mean","decision_sd","counterfactual_decision_mean",
+            "counterfactual_decision_sd","Decision score (mean ± SD)"),
+           (axes[1,0],"C","probability_mean","probability_sd","counterfactual_probability_mean",
+            "counterfactual_probability_sd","MSI probability (mean ± SD)")]
+    for ax,letter,mean_col,sd_col,cf_mean,cf_sd,xlabel in specs:
+        clean(ax,grid=True); panel(ax,letter)
+        for yi,cohort in zip(ybase,COHORTS):
+            old=original_summary.loc[cohort]
+            new=counterfactual.loc[cohort]
+            ax.errorbar(float(old[mean_col]),yi+.11,xerr=float(old[sd_col]),fmt="o",ms=3.2,
+                        color=BLUE,ecolor=BLUE,capsize=1.5,lw=.8,zorder=3)
+            ax.errorbar(float(new[cf_mean]),yi-.11,xerr=float(new[cf_sd]),fmt="s",ms=3.0,
+                        color=AMBER,ecolor=AMBER,capsize=1.5,lw=.8,zorder=3)
+        ax.set_yticks(ybase,[COHORT_SHORT[c] for c in COHORTS])
+        ax.set_ylim(-.55,len(COHORTS)-.45); ax.set_xlabel(xlabel)
+    axes[0,1].set_yticklabels([])
+    all_score_bounds=[]
+    for cohort in COHORTS:
+        old=original_summary.loc[cohort]
+        new=counterfactual.loc[cohort]
+        all_score_bounds.extend([old.decision_mean-old.decision_sd,old.decision_mean+old.decision_sd,
+                                 new.counterfactual_decision_mean-new.counterfactual_decision_sd,
+                                 new.counterfactual_decision_mean+new.counterfactual_decision_sd])
+    axes[0,1].set_xlim(min(all_score_bounds)-.08,max(all_score_bounds)+.08)
+    axes[1,0].set_xlim(0,1.02)
+
+    ax=axes[1,1]; clean(ax,grid=True); panel(ax,"D")
+    for yi,cohort in zip(ybase,COHORTS):
+        old_auc=float(auc.loc[cohort,"auroc"])
+        new_auc=float(counterfactual.loc[cohort,"counterfactual_auroc"])
+        ax.plot([old_auc,new_auc],[yi+.11,yi-.11],color=LIGHT,lw=1.1,zorder=1)
+        ax.scatter(old_auc,yi+.11,s=18,color=BLUE,edgecolor="white",linewidth=.3,zorder=3)
+        ax.scatter(new_auc,yi-.11,s=18,marker="s",color=AMBER,edgecolor="white",linewidth=.3,zorder=3)
+    ax.axvline(.5,color="#9BA4AA",lw=.7,ls=(0,(2,2)))
+    ax.set_yticks(ybase,[COHORT_SHORT[c] for c in COHORTS])
+    ax.set_yticklabels([])
+    ax.set_ylim(-.55,len(COHORTS)-.45); ax.set_xlim(0,1.02); ax.set_xlabel("AUROC")
+    save_figure(fig,out_dir,"Figure_S3",audit_axes=list(axes.flat),panel_ids=["A","B","C","D"],
+                row_groups=[{"id":"frozen-counterfactual-top","panels":["A","B"]},
+                            {"id":"frozen-counterfactual-bottom","panels":["C","D"]}])
 
 
 def supplement_4(data_dir: Path,out_dir: Path) -> None:
     t=read_csv(data_dir,"threshold_stability_summary").set_index("cohort").loc[COHORTS]
+    draws=read_csv(data_dir,"threshold_stability_draws")
     fig,axes=plt.subplots(1,2,figsize=(5.0,2.55),gridspec_kw={"wspace":.55})
     ax=axes[0]; clean(ax,grid=True); panel(ax,"A")
     row=t.iloc[0]
-    ax.plot([row.threshold_q025,row.threshold_q975],[0,0],color=BLUE,lw=2)
-    ax.scatter(row.threshold_median,0,s=32,color=BLUE,zorder=3)
-    ax.scatter(row.locked_threshold,0,s=32,facecolor="white",edgecolor=FAIL,lw=1.1,zorder=3)
-    ax.set_yticks([]); ax.set_xlim(.1,1.0); ax.set_xlabel("Discovery threshold")
-    handles=[Line2D([0],[0],marker="o",color="none",markerfacecolor=BLUE,label="Bootstrap median"),
-             Line2D([0],[0],marker="o",color="none",markerfacecolor="white",markeredgecolor=FAIL,label="Locked")]
-    ax.legend(handles=handles,loc="lower center",bbox_to_anchor=(.5,-.48),ncol=1)
+    ax.hist(draws.threshold.to_numpy(dtype=float),bins=np.linspace(0,1,26),
+            color=BLUE,alpha=.72,edgecolor="white",linewidth=.35)
+    ax.axvline(row.threshold_median,color=INK,lw=1.1,label="Bootstrap median")
+    ax.axvline(row.locked_threshold,color=FAIL,lw=1.1,ls=(0,(2,1.5)),label="Locked")
+    ax.set_xlim(0,1); ax.set_xlabel("Discovery threshold"); ax.set_ylabel("Bootstrap draws")
+    ax.legend(loc="upper right",fontsize=5.2,handlelength=1.2)
     ax=axes[1]; clean(ax,grid=True); panel(ax,"B")
     y=np.arange(5)[::-1]
     for yi,cohort in zip(y,COHORTS):
@@ -676,29 +764,14 @@ def main() -> None:
     p=argparse.ArgumentParser()
     p.add_argument("--data",type=Path,required=True)
     p.add_argument("--figure-source-data",type=Path,required=True,
-                   help="Figure 1A source-data directory, including per-sample RPS11 ranks")
+                   help="Directory containing per-sample RPS11 ranks")
     p.add_argument("--output",type=Path,required=True)
-    p.add_argument("--nature-skills",type=Path,default=None,
-                   help="Optional path to nature-skills for panel-alignment auditing")
-    p.add_argument("--rebuild-figure-4",action="store_true",
-                   help="Recreate Figure 4; skipped by default to preserve the selected final figure")
     args=p.parse_args()
-    if args.nature_skills is not None:
-        global require_matplotlib_panel_alignment
-        audit_path=args.nature_skills/"skills"/"nature-figure"/"scripts"/"audit_panel_alignment.py"
-        spec=importlib.util.spec_from_file_location("nature_panel_audit",audit_path)
-        if spec is None or spec.loader is None:
-            raise RuntimeError(f"Cannot load nature-skills auditor: {audit_path}")
-        module=importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        require_matplotlib_panel_alignment=module.require_matplotlib_panel_alignment
     figure_2(args.data,args.output)
     figure_3(args.data,args.output)
-    if args.rebuild_figure_4:
-        figure_4(args.data,args.figure_source_data,args.output)
+    figure_4(args.data,args.figure_source_data,args.output)
     figure_5(args.data,args.output)
     supplement_1(args.data,args.output)
-    supplement_2(args.data,args.output)
     supplement_3(args.data,args.figure_source_data,args.output)
     supplement_4(args.data,args.output)
 

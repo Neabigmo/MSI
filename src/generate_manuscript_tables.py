@@ -10,9 +10,9 @@ import pandas as pd
 COHORTS = ["GSE13294", "GSE13067", "GSE18088", "GSE26682", "GSE39084"]
 SOURCE_GROUPS = {
     "Jorissen et al. 2008": ["GSE13294", "GSE13067"],
-    "GSE18088 source publication": ["GSE18088"],
-    "GSE26682 source publication": ["GSE26682"],
-    "GSE39084 source publication": ["GSE39084"],
+    "Gröne et al. 2011": ["GSE18088"],
+    "Vilar et al. 2011": ["GSE26682"],
+    "Kirzin et al. 2014": ["GSE39084"],
 }
 ROW_END = r" \\"
 
@@ -75,10 +75,17 @@ def table_source_sensitivity(summary: pd.DataFrame, tables: Path) -> None:
         r"\begin{tabular}{p{0.25\textwidth}p{0.20\textwidth}p{0.19\textwidth}r p{0.15\textwidth}}\toprule",
         r"Source publication & GEO accession(s) & Representation & Mean $\rho$ & Direction agreement \\\midrule",
     ]
+    source_names = {
+        "Jorissen et al. 2008": "Jorissen et al. (2008)",
+        "Gröne et al. 2011": "Gröne et al. (2011)",
+        "Vilar et al. 2011": "Vilar et al. (2011)",
+        "Kirzin et al. 2014": "Kirzin et al. (2014)",
+    }
     for _, row in summary.iterrows():
         representation = "Log expression" if row.representation == "unadjusted" else "Within-sample rank"
         accessions = row.cohorts.replace(";", ", ")
-        text = (f"{tex(row.source_publication)} & {accessions} & {representation} & "
+        source = tex(source_names.get(row.source_publication, row.source_publication))
+        text = (f"{source} & {accessions} & {representation} & "
                 f"{row.fisher_mean_spearman:.3f} & {100*row.mean_direction_agreement:.1f}" + r"\%")
         lines.append(text + ROW_END)
     lines.extend([r"\bottomrule", r"\end{tabular}", r"\end{table}"])
@@ -212,18 +219,103 @@ def table_kernel_diagnostics(data: Path, tables: Path) -> None:
         "\n".join(pair_lines) + "\n", encoding="utf-8"
     )
 
-    replay = pd.read_csv(data / "svm_replay_check.csv")
+    replay = pd.read_csv(data / "rank_svm_external_scores.csv")
+    saved = pd.read_csv(data / "predictions.csv").query(
+        "design == 'TCGA_to_GEO' and representation == 'single_sample_rank' and model == 'svm_rbf'"
+    )
+    saved = saved[["cohort", "sample_id", "label", "probability"]].rename(
+        columns={"probability": "saved_probability"}
+    )
+    replay = replay[["cohort", "sample_id", "label", "probability"]].rename(
+        columns={"probability": "replay_probability"}
+    )
+    joined = saved.merge(replay, on=["cohort", "sample_id", "label"], validate="one_to_one")
+    from scipy.stats import rankdata
+    from sklearn.metrics import roc_auc_score
     replay_lines = [
         r"\begin{table}[H]\centering\small",
-        r"\caption{Maximum absolute error between reconstructed and saved external rank-SVM probabilities.}",
+        r"\caption{Reconstruction check for the rank RBF-SVM. Saved and reconstructed predictions are aligned by accession; identical ranks means the sample rank groups, including ties, matched exactly.}",
         r"\label{tab:svm-replay}",
-        r"\begin{tabular}{lr}\toprule External cohort & Maximum absolute error \\\midrule",
+        r"\begin{tabular}{lrrrrr}\toprule Cohort & $N$ & Max. $|\Delta p|$ & Saved AUROC & Replay AUROC & Ranks match \\\midrule",
     ]
-    for _, row in replay.iterrows():
-        replay_lines.append(f"{row.cohort} & {row.max_probability_error:.2e}" + ROW_END)
+    for cohort, group in joined.groupby("cohort", sort=False):
+        ranks_match = np.array_equal(
+            rankdata(group.saved_probability.to_numpy()),
+            rankdata(group.replay_probability.to_numpy()),
+        )
+        replay_lines.append(
+            f"{cohort} & {len(group)} & "
+            f"{np.max(np.abs(group.saved_probability-group.replay_probability)):.2e} & "
+            f"{roc_auc_score(group.label, group.saved_probability):.3f} & "
+            f"{roc_auc_score(group.label, group.replay_probability):.3f} & "
+            f"{'yes' if ranks_match else 'no'}" + ROW_END
+        )
     replay_lines.extend([r"\bottomrule", r"\end{tabular}", r"\end{table}"])
     (tables / "rank_svm_replay_check.tex").write_text(
         "\n".join(replay_lines) + "\n", encoding="utf-8"
+    )
+
+
+def table_source_publication_interaction(data: Path, tables: Path) -> None:
+    frame = pd.read_csv(data / "source_publication_weighted_interaction.csv")
+    rows = frame.query("summary_level in ['publication', 'macro_publication_equal', 'macro_cohort_equal']")
+    names = {
+        "Jorissen": "Jorissen et al. (2008)",
+        "Grone": "Gröne et al. (2011)",
+        "Vilar": "Vilar et al. (2011)",
+        "Kirzin": "Kirzin et al. (2014)",
+        "All four publications equally weighted": "Four-publication equal mean",
+        "All five cohorts equally weighted": "Five-cohort equal mean",
+    }
+    lines = [
+        r"\begin{table}[H]\centering\small",
+        r"\caption{Representation-by-classifier AUROC interaction, defined as the rank SVM--XGBoost contrast minus the fixed-log SVM--XGBoost contrast. Accession-level estimates are averaged within publication before the four-publication mean. Intervals are stratified patient-bootstrap percentiles conditional on the saved predictions.}",
+        r"\label{tab:publication-interaction}",
+        r"\begin{tabular}{p{0.35\textwidth}p{0.24\textwidth}rr}\toprule",
+        r"Source weighting & Accessions & Estimate & 95\% interval \\\midrule",
+    ]
+    accession_names = {
+        "Jorissen": "GSE13294, GSE13067",
+        "Grone": "GSE18088",
+        "Vilar": "GSE26682",
+        "Kirzin": "GSE39084",
+        "All four publications equally weighted": "Four source publications",
+        "All five cohorts equally weighted": "Five GEO cohorts",
+    }
+    for _, row in rows.iterrows():
+        source = names[row.source_publication]
+        accessions = accession_names[row.source_publication]
+        lines.append(
+            f"{source} & {accessions} & {row.estimate:.3f} & "
+            f"[{row.ci_lower:.3f}, {row.ci_upper:.3f}]" + ROW_END
+        )
+    lines.extend([r"\bottomrule", r"\end{tabular}", r"\end{table}"])
+    (tables / "source_publication_weighted_interaction.tex").write_text(
+        "\n".join(lines) + "\n", encoding="utf-8"
+    )
+
+
+def table_frozen_counterfactual(data: Path, tables: Path) -> None:
+    cf = pd.read_csv(data / "rank_svm_frozen_counterfactual.csv")
+    scores = pd.read_csv(data / "rank_svm_external_scores.csv")
+    lines = [
+        r"\begin{table}[H]\centering\scriptsize\setlength{\tabcolsep}{2pt}",
+        r"\caption{Frozen-model counterfactual after omitting the RPS11 term from the squared-distance calculation. Support vectors and Platt-scaling parameters were retained. This is a mathematical diagnostic; probabilities are not refitted model predictions.}",
+        r"\label{tab:frozen-counterfactual}",
+        r"\begin{tabular}{lrrrr}\toprule",
+        r"Cohort & Original $f(x)$ mean (SD) & Counterfactual $f(x)$ mean (SD) & Counterfactual $p$ mean (SD) & Counterfactual AUROC \\\midrule",
+    ]
+    for _, row in cf.iterrows():
+        original = scores.query("cohort == @row.cohort").decision_score.to_numpy(float)
+        lines.append(
+            f"{row.cohort} & {original.mean():.3f} ({original.std(ddof=0):.3f}) & "
+            f"{row.counterfactual_decision_mean:.3f} ({row.counterfactual_decision_sd:.3f}) & "
+            f"{row.counterfactual_probability_mean:.3f} ({row.counterfactual_probability_sd:.3f}) & "
+            f"{row.counterfactual_auroc:.3f}" + ROW_END
+        )
+    lines.extend([r"\bottomrule", r"\end{tabular}", r"\end{table}"])
+    (tables / "rank_svm_frozen_counterfactual.tex").write_text(
+        "\n".join(lines) + "\n", encoding="utf-8"
     )
 
 
@@ -262,6 +354,8 @@ def main() -> None:
     table_refit_classification_counts(args.data, args.tables)
     table_kernel_diagnostics(args.data, args.tables)
     table_auc_contrasts(args.data, args.tables)
+    table_source_publication_interaction(args.data, args.tables)
+    table_frozen_counterfactual(args.data, args.tables)
 
 
 if __name__ == "__main__":

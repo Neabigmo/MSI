@@ -1,0 +1,9 @@
+representation,source_publication,cohorts,n_cohort_series,n_common_genes,fisher_mean_spearman,mean_direction_agreement,interpretation
+unadjusted,Jorissen et al. 2008,GSE13294;GSE13067,2,11152,0.6691769918601992,0.73381456241033,descriptive source-publication summary; not a gene-level meta-analysis
+unadjusted,Gröne et al. 2011,GSE18088,1,11152,0.6804459230006911,0.7241750358680057,descriptive source-publication summary; not a gene-level meta-analysis
+unadjusted,Vilar et al. 2011,GSE26682,1,11152,0.7037053566083601,0.7440817790530847,descriptive source-publication summary; not a gene-level meta-analysis
+unadjusted,Kirzin et al. 2014,GSE39084,1,11152,0.7007509571317561,0.7662302725968436,descriptive source-publication summary; not a gene-level meta-analysis
+rank,Jorissen et al. 2008,GSE13294;GSE13067,2,11152,0.6545485978998137,0.727851506456241,descriptive source-publication summary; not a gene-level meta-analysis
+rank,Gröne et al. 2011,GSE18088,1,11152,0.6804309506229834,0.7391499282639885,descriptive source-publication summary; not a gene-level meta-analysis
+rank,Vilar et al. 2011,GSE26682,1,11152,0.6870491304573362,0.740225968436155,descriptive source-publication summary; not a gene-level meta-analysis
+rank,Kirzin et al. 2014,GSE39084,1,11152,0.662574269430446,0.7378048780487805,descriptive source-publication summary; not a gene-level meta-analysis
