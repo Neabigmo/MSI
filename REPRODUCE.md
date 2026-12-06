@@ -15,10 +15,10 @@ python src/figures.py
 Outputs are written to the ignored `figures/generated/` directory. This figure-only workflow is distinct from full model retraining.
 
 ## Current manuscript figures
-The figure set used by the current manuscript is separate from the legacy figure-only workflow above. The small derived inputs are in `results/manuscript_current/`; Figure 1A source tables and the public slide crops are stored with its editable outputs. To regenerate Figure 1A and the remaining figures while preserving the selected Figure 4, provide the six processed shared-gene matrices and run:
+The figure set used by the current manuscript is separate from the legacy figure-only workflow above. The derived inputs are in `results/manuscript_current/`, and the editable Figure 1A HTML plus its compact source tables and slide crops are stored with its outputs. The standalone HTML embeds its images; PDF, SVG and PNG can be regenerated without raw expression matrices. To render Figure 1A and the remaining figures while preserving the selected Figure 4, run:
 
 ```powershell
-./scripts/03_draw_current_manuscript_figures.ps1 -ProcessedData data/processed/coad_msi_probe_mean
+./scripts/03_draw_current_manuscript_figures.ps1
 ```
 
 Pass `-NatureSkills <path>` to run the panel-alignment audit. The matrices remain external to the repository. The manuscript tables can be rebuilt from the same results with `python src/generate_manuscript_tables.py --data results/manuscript_current --tables <output-directory>`.
