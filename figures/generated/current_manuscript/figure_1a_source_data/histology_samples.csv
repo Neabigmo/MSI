@@ -1,0 +1,3 @@
+status,rna_sample_id,sample_alias,case_id,gdc_slide_file_id,tile_url,tile_level,tile_x,tile_y,crop_xyxy,image_asset,interpretation
+MSS,TCGA-A6-2671-01A,S1,TCGA-A6-2671,e45b588f-c7db-4cea-a78c-bfecd1a46da6,https://portal.gdc.cancer.gov/auth/api/v0/tile/e45b588f-c7db-4cea-a78c-bfecd1a46da6?level=11&x=0&y=0,11,0,0,"20,15,445,395",TCGA-A6-2671_MSS_display.png,illustrative diagnostic-slide crop; not a model input
+MSI,TCGA-A6-2672-01A,S4,TCGA-A6-2672,39a4f424-780f-44fe-8d60-1e2ffe8ce6c6,https://portal.gdc.cancer.gov/auth/api/v0/tile/39a4f424-780f-44fe-8d60-1e2ffe8ce6c6?level=11&x=0&y=0,11,0,0,"18,8,445,398",TCGA-A6-2672_MSI_display.png,illustrative diagnostic-slide crop; not a model input

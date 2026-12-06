@@ -1,0 +1,19 @@
+condition,cohort,auroc_difference_vs_rank_XGBoost,q025,q975,n_bootstrap,interval_scope
+primary,GSE13294,-0.43598068598068596,-0.469366067647934,-0.3956022918224335,5000,patient-stratified; conditional on fitted predictions
+primary,GSE13067,-0.4538239538239539,-0.49711400270462036,-0.39033186435699463,5000,patient-stratified; conditional on fitted predictions
+primary,GSE18088,-0.4380804953560371,-0.49071204662323,-0.3575851321220398,5000,patient-stratified; conditional on fitted predictions
+primary,GSE26682,-0.38818860877684414,-0.47245562076568604,-0.2857142686843872,5000,patient-stratified; conditional on fitted predictions
+primary,GSE39084,-0.49264705882352944,-0.5,-0.4742646813392639,5000,patient-stratified; conditional on fitted predictions
+primary,macro,-0.4417441605522101,-0.46642499715089797,-0.4139907982945442,5000,patient-stratified; conditional on fitted predictions
+shared_panel,GSE13294,0.018731268731268735,-0.011155486106872559,0.04628705978393555,5000,patient-stratified; conditional on fitted predictions
+shared_panel,GSE13067,0.04040404040404033,0.0,0.10245311260223389,5000,patient-stratified; conditional on fitted predictions
+shared_panel,GSE18088,0.037151702786377694,0.00154799222946167,0.09137000143527928,5000,patient-stratified; conditional on fitted predictions
+shared_panel,GSE26682,-1.1102230246251565e-16,-0.03876053094863891,0.047152161598205566,5000,patient-stratified; conditional on fitted predictions
+shared_panel,GSE39084,-0.04289215686274506,-0.14215683937072754,0.01348036527633667,5000,patient-stratified; conditional on fitted predictions
+shared_panel,macro,0.01067897101178832,-0.014752489626407623,0.0348512253165245,5000,patient-stratified; conditional on fitted predictions
+drop_RPS11,GSE13294,0.004079254079254135,-0.022311031818389893,0.030721360445022553,5000,patient-stratified; conditional on fitted predictions
+drop_RPS11,GSE13067,0.038961038961038974,-0.001443028450012207,0.09956711530685425,5000,patient-stratified; conditional on fitted predictions
+drop_RPS11,GSE18088,0.007739938080495223,-0.05882352590560913,0.06811147928237915,5000,patient-stratified; conditional on fitted predictions
+drop_RPS11,GSE26682,0.03688141923436028,0.001400589942932129,0.08776843547821045,5000,patient-stratified; conditional on fitted predictions
+drop_RPS11,GSE39084,-0.019607843137254832,-0.0674019455909729,0.011029422283172607,5000,patient-stratified; conditional on fitted predictions
+drop_RPS11,macro,0.013610761443578756,-0.007074819505214691,0.03481612235307692,5000,patient-stratified; conditional on fitted predictions

@@ -1,0 +1,10 @@
+representation,model,n_external_cohorts,macro_auroc
+fixed_log_expression,elastic_net,5,0.9665286167221151
+fixed_log_expression,svm_rbf,5,0.9297399302623761
+fixed_log_expression,xgboost,5,0.8148087980131324
+target_cohort_adaptive_zscore,elastic_net,5,0.9688174398700713
+target_cohort_adaptive_zscore,svm_rbf,5,0.9698863829668782
+target_cohort_adaptive_zscore,xgboost,5,0.9654243202617817
+single_sample_rank,elastic_net,5,0.9810660357873979
+single_sample_rank,svm_rbf,5,0.5087301587301587
+single_sample_rank,xgboost,5,0.9504743192823689

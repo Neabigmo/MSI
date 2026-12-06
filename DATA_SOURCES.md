@@ -14,6 +14,8 @@ TCGA-COAD: GDC (https://portal.gdc.cancer.gov/projects/TCGA-COAD) STAR-count-der
 
 Array annotation: https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GPL570
 
+Figure 1A includes illustrative diagnostic-slide tiles for TCGA cases TCGA-A6-2672 (MSI) and TCGA-A6-2671 (MSS), retrieved from the GDC tile endpoint. They correspond to the same patient-level cases as selected RNA-seq samples but are distinct slide and RNA aliquots; they were not classifier inputs. The tile file identifiers, URLs and crop coordinates are recorded alongside the figure source data.
+
 Follow the source series-matrix annotation and the `data/metadata/coad_msi_labels/` accession manifest. The source data may already include cohort-level preprocessing. Fixed annotation maps probes to the first valid gene symbol; multiple probes per gene are averaged within each sample. The 11,316-gene feature space is fixed by `data/metadata/shared_gene_set.csv` and must not be recomputed from GEO cohorts alone. MSI-L and unknown cases are excluded. All sample IDs and labels must match the frozen manifest exactly.
 
 ## Important limits

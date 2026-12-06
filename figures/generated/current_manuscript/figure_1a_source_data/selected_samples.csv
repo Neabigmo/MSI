@@ -1,0 +1,13 @@
+cohort,sample_alias,source_sample_id,label,selection_rule
+TCGA_COAD,S1,TCGA-A6-2671-01A,MSS,evenly spaced source IDs within class after lexical sorting; 3 MSI and 3 MSS
+TCGA_COAD,S2,TCGA-AA-3851-01A,MSS,evenly spaced source IDs within class after lexical sorting; 3 MSI and 3 MSS
+TCGA_COAD,S3,TCGA-CM-5341-01A,MSS,evenly spaced source IDs within class after lexical sorting; 3 MSI and 3 MSS
+TCGA_COAD,S4,TCGA-A6-2672-01A,MSI,evenly spaced source IDs within class after lexical sorting; 3 MSI and 3 MSS
+TCGA_COAD,S5,TCGA-AA-3864-01A,MSI,evenly spaced source IDs within class after lexical sorting; 3 MSI and 3 MSS
+TCGA_COAD,S6,TCGA-CM-4746-01A,MSI,evenly spaced source IDs within class after lexical sorting; 3 MSI and 3 MSS
+GSE13294,S1,GSM335510,MSS,evenly spaced source IDs within class after lexical sorting; 3 MSI and 3 MSS
+GSE13294,S2,GSM335570,MSS,evenly spaced source IDs within class after lexical sorting; 3 MSI and 3 MSS
+GSE13294,S3,GSM335617,MSS,evenly spaced source IDs within class after lexical sorting; 3 MSI and 3 MSS
+GSE13294,S4,GSM335511,MSI,evenly spaced source IDs within class after lexical sorting; 3 MSI and 3 MSS
+GSE13294,S5,GSM335625,MSI,evenly spaced source IDs within class after lexical sorting; 3 MSI and 3 MSS
+GSE13294,S6,GSM335664,MSI,evenly spaced source IDs within class after lexical sorting; 3 MSI and 3 MSS

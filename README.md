@@ -10,6 +10,8 @@ Create the environment with `conda env create -f environment.yml`. Place the six
 
 The figure-only workflow does not require raw data when the supplied derived tables are present. Run `python src/figures.py`; it reads only the supplied derived tables and recreates the five main figures plus the nested fixed-panel supplementary figure under `figures/generated/`. The fixed-panel and threshold-stability scripts write to `results/generated/` and are already included in the numbered run order.
 
+The current Scientific Reports manuscript figure set is stored in `figures/generated/current_manuscript/`. Its Figure 1A source is `src/draw_figure_1a.py`; `src/draw_main_figures.py` draws Figures 2, 3, 5 and Supplementary Figures S1–S4. The selected Figure 4 file is preserved by default; `--rebuild-figure-4` is available for users who explicitly need to regenerate it. These scripts use the current manuscript-specific result tables in `results/manuscript_current/`. Figure 1A and its RPS11 source table require the processed shared-gene matrices supplied locally; raw matrices are not included. The optional `--nature-skills` argument runs the panel-alignment audit used during figure review.
+
 ## Contents
 
 - `configs/main.json`: locked analysis configuration.
